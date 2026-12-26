@@ -1,0 +1,2330 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>구슬 레이스</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #050508;
+            color: white;
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass {
+            background: rgba(10, 12, 20, 0.72);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        .btn-glow {
+            transition: transform 0.12s ease, box-shadow 0.2s ease, background 0.2s ease;
+        }
+        .btn-glow:active {
+            transform: scale(0.95);
+        }
+        .zone-badge {
+            text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+        }
+        #countdown.pop { animation: cd-pop 0.8s ease-out forwards; }
+        @keyframes cd-pop {
+            0% { opacity: 0; transform: scale(1.7); }
+            18% { opacity: 1; transform: scale(1); }
+            70% { opacity: 1; transform: scale(0.96); }
+            100% { opacity: 0; transform: scale(0.8); }
+        }
+        #live-rank-list > div { cursor: pointer; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .cine-vignette {
+            pointer-events: none;
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            box-shadow: inset 0 0 110px rgba(0, 0, 0, 0.72), inset 0 0 28px rgba(56, 189, 248, 0.14);
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div class="cine-vignette"></div>
+        <div id="countdown" class="pointer-events-none fixed inset-0 z-20 flex items-center justify-center text-[22vmin] font-black text-white opacity-0" style="text-shadow:0 6px 40px rgba(0,0,0,.7)"></div>
+        <!-- 상단 HUD: 현재 구간 & 배너 -->
+        <div class="pointer-events-none fixed top-3 left-0 right-0 flex flex-col items-center z-20 px-4">
+            <div id="zone-indicator" class="glass rounded-full px-5 py-1.5 flex items-center gap-2.5 shadow-xl">
+                <span id="zone-dot" class="w-3 h-3 rounded-full bg-sky-400 animate-pulse"></span>
+                <span id="zone-name" class="text-sm sm:text-base font-extrabold tracking-wide zone-badge">네온 핀볼 (3D)</span>
+                <span id="view-mode" class="text-xs px-2 py-0.5 rounded-full bg-purple-600/80 font-bold">3D VIEW</span>
+            </div>
+            <div id="event-banner" class="mt-2 px-4 py-1 rounded-full bg-yellow-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg opacity-0 transition-opacity duration-200">
+                ⚡ 번개!
+            </div>
+        </div>
+
+        <!-- 좌상단: 실시간 순위표 (전체 표시) -->
+        <div class="fixed top-3 left-3 z-20 glass rounded-2xl p-2 w-36 sm:w-44 shadow-2xl max-h-[82vh] overflow-y-auto no-scrollbar">
+            <div class="flex items-center justify-between mb-1 pb-1 border-b border-white/15">
+                <span class="text-xs font-extrabold text-yellow-300">LIVE RANK</span>
+                <span id="finish-count" class="text-[11px] font-bold text-slate-300">0 / 25</span>
+            </div>
+            <div id="live-rank-list" class="flex flex-col gap-0.5 text-[10px] font-bold"></div>
+            <div class="mt-1 pt-1 border-t border-white/15 text-[9px] text-slate-400 font-bold">번호를 누르면 그 구슬을 따라가요</div>
+        </div>
+
+        <!-- 우상단: 컨트롤 패널 -->
+        <div class="fixed top-3 right-3 z-20 glass rounded-2xl p-2.5 flex flex-col gap-2 w-40 sm:w-44 shadow-2xl">
+            <div class="flex items-center justify-between text-xs font-bold">
+                <span class="text-slate-300">구슬 수</span>
+                <span id="marble-count-label" class="text-cyan-300 font-extrabold">25개</span>
+            </div>
+            <input id="marble-count-slider" type="range" min="2" max="25" value="25" class="w-full accent-purple-500 cursor-pointer">
+            <div class="flex gap-1.5">
+                <button id="btn-start" class="btn-glow flex-1 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 font-extrabold text-xs shadow-lg cursor-pointer">
+                    출발!
+                </button>
+                <button id="btn-reset" class="btn-glow px-2.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 font-bold text-xs cursor-pointer">
+                    초기화
+                </button>
+            </div>
+            <button id="btn-overview" class="btn-glow w-full py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 font-bold text-xs cursor-pointer">
+                전체 보기 (OFF)
+            </button>
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] text-slate-300 font-bold">속도</span>
+                <div class="flex gap-1">
+                    <button data-speed="0.5" class="speed-btn px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-bold hover:bg-slate-700 cursor-pointer">0.5x</button>
+                    <button data-speed="1" class="speed-btn px-1.5 py-0.5 rounded bg-purple-600 text-[10px] font-bold cursor-pointer">1x</button>
+                    <button data-speed="2" class="speed-btn px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-bold hover:bg-slate-700 cursor-pointer">2x</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 하단 진행 바 -->
+        <div class="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-20 glass rounded-full px-4 py-2 w-[92%] max-w-2xl shadow-xl">
+            <div class="relative w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div class="absolute inset-0 flex">
+                    <div class="w-[18.5%] bg-sky-500/80"></div>
+                    <div class="w-[20%] bg-emerald-500/80"></div>
+                    <div class="w-[20%] bg-red-500/80"></div>
+                    <div class="w-[20%] bg-amber-500/80"></div>
+                    <div class="w-[21.5%] bg-stone-400/80"></div>
+                </div>
+                <div id="leader-progress" class="absolute top-0 bottom-0 left-0 bg-white/40 w-0"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-bold text-slate-200 mt-1 px-0.5">
+                <span>핀볼(3D)</span>
+                <span>언덕(2D)</span>
+                <span>아레나(3D)</span>
+                <span>벽돌(2D)</span>
+                <span>유적(3D)</span>
+            </div>
+        </div>
+
+        <!-- 최종 순위표 모달 (스크롤 없이 한눈에 5x5 그리드) -->
+        <div id="result-modal" class="fixed inset-0 z-30 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+            <div class="glass rounded-3xl p-4 sm:p-5 w-full max-w-4xl shadow-2xl border border-white/20">
+                <div class="flex items-center justify-between mb-3 pb-2 border-b border-white/15">
+                    <div>
+                        <h2 class="text-lg sm:text-2xl font-black text-yellow-300">🏆 최종 경기 결과</h2>
+                        <p class="text-xs text-slate-300">1등부터 마지막까지 결승선 통과 순서</p>
+                    </div>
+                    <button id="btn-close-result" class="btn-glow px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 font-extrabold text-xs sm:text-sm cursor-pointer">
+                        다시 하기
+                    </button>
+                </div>
+                <div id="result-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2"></div>
+            </div>
+        </div>
+
+        <!-- 지오교 10초 광고 오버레이 (언덕 구간 20% 확률) -->
+        <div id="jio-ad-overlay" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-gradient-to-br from-amber-950 via-slate-950 to-purple-950 p-6 text-center">
+            <div class="glass rounded-3xl p-6 sm:p-10 max-w-2xl w-full border-2 border-yellow-400/80 shadow-[0_0_80px_rgba(250,204,21,0.35)]">
+                <div class="inline-block px-4 py-1 rounded-full bg-yellow-400 text-slate-950 font-black text-xs sm:text-sm mb-4 tracking-widest">
+                    📢 SPONSORED AD • 경기 일시정지
+                </div>
+                <h2 class="text-3xl sm:text-5xl font-black text-yellow-300 mb-3 drop-shadow-lg">
+                    지금 바로 <span class="text-cyan-300">지오교</span> 입단!
+                </h2>
+                <p class="text-sm sm:text-lg text-slate-200 font-bold mb-6 leading-relaxed">
+                    구슬도 1등, 인생도 1등!<br>
+                    당신의 운명과 승리를 책임지는 유일한 선택, <span class="text-yellow-300">지오교 총본부</span>.
+                </p>
+                <div class="w-full h-3 rounded-full bg-slate-800 overflow-hidden mb-3">
+                    <div id="jio-ad-bar" class="h-full bg-gradient-to-r from-yellow-400 via-amber-300 to-cyan-400 w-full transition-all duration-100"></div>
+                </div>
+                <div class="text-xs sm:text-sm font-extrabold text-yellow-200">
+                    <span id="jio-ad-countdown">10</span>초 후 경기가 자동으로 재개됩니다...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const TRACK_WIDTH = 16;
+        const TRACK_LENGTH = 650;
+        const TRACK_SLOPE = 0.12;
+        const MARBLE_RADIUS = 0.85;
+        const LOOP_Z = 185;
+        const LOOP_RADIUS = 13;
+
+        const ZONES = [
+            { id: 'pinball', name: '네온 핀볼', mode: '3D', start: 0, end: 120, color: 0x2563eb, wall: 0x1e293b, bg: 0x0f172a, dot: 'bg-sky-400' },
+            { id: 'sonic', name: '초록 언덕 루프', mode: '2D', start: 120, end: 250, color: 0x16a34a, wall: 0xd97706, bg: 0x38bdf8, dot: 'bg-emerald-400' },
+            { id: 'pokemon', name: '속성 아레나', mode: '3D', start: 250, end: 380, color: 0x334155, wall: 0xef4444, bg: 0x1e293b, dot: 'bg-red-500' },
+            { id: 'mario', name: '벽돌 왕국', mode: '2D', start: 380, end: 510, color: 0xb45309, wall: 0x16a34a, bg: 0x60a5fa, dot: 'bg-amber-400' },
+            { id: 'ruin', name: '함정의 고대 유적', mode: '3D', start: 510, end: 650, color: 0x44403c, wall: 0x78716c, bg: 0x1c1917, dot: 'bg-stone-400' }
+        ];
+
+        const MARBLE_COLORS = [
+            '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16',
+            '#22c55e', '#10b981', '#14b8a6', '#06b6d4', '#0ea5e9',
+            '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef',
+            '#ec4899', '#f43f5e', '#fb7185', '#fb923c', '#facc15',
+            '#4ade80', '#2dd4bf', '#38bdf8', '#818cf8', '#c084fc'
+        ];
+
+        function getTrackY(z) { return -z * TRACK_SLOPE; }
+        function getZoneAt(z) {
+            for (const zone of ZONES) {
+                if (z >= zone.start && z < zone.end) return zone;
+            }
+            return ZONES[ZONES.length - 1];
+        }
+
+        const container = document.getElementById('game-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050508);
+        scene.fog = new THREE.Fog(0x050508, 120, 480);
+
+        const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.5, 1600);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.0));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
+        dirLight.position.set(60, 120, -40);
+        scene.add(dirLight);
+        const rimLight = new THREE.DirectionalLight(0xa855f7, 0.55);
+        rimLight.position.set(-80, 50, 200);
+        scene.add(rimLight);
+        const accentLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
+        accentLight.position.set(80, 40, 400);
+        scene.add(accentLight);
+
+        // 단일 드로우콜 고밀도 입자 필드 (성능 저하 없이 압도적인 공간감)
+        let atmospherePoints = null;
+        function buildAtmosphereParticles() {
+            const count = 2200;
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const palette = [
+                new THREE.Color(0x38bdf8),
+                new THREE.Color(0xfef08a),
+                new THREE.Color(0xc084fc),
+                new THREE.Color(0xf43f5e),
+                new THREE.Color(0xffffff)
+            ];
+            for (let i = 0; i < count; i++) {
+                const z = Math.random() * (TRACK_LENGTH + 160) - 60;
+                const x = (Math.random() - 0.5) * 230;
+                const y = getTrackY(z) + 2 + Math.random() * 130;
+                positions[i * 3] = x;
+                positions[i * 3 + 1] = y;
+                positions[i * 3 + 2] = z;
+                const c = palette[i % palette.length];
+                colors[i * 3] = c.r;
+                colors[i * 3 + 1] = c.g;
+                colors[i * 3 + 2] = c.b;
+            }
+            const pGeo = new THREE.BufferGeometry();
+            pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            const pMat = new THREE.PointsMaterial({
+                size: 1.55,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.78,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            atmospherePoints = new THREE.Points(pGeo, pMat);
+            scene.add(atmospherePoints);
+        }
+
+        // 구간 경계 발광 에너지 게이트 아치
+        function buildZoneGates() {
+            const gateDefs = [
+                { z: 120, c: 0x34d399 },
+                { z: 250, c: 0xef4444 },
+                { z: 380, c: 0xfacc15 },
+                { z: 510, c: 0xf59e0b }
+            ];
+            gateDefs.forEach(({ z, c }) => {
+                const y = getTrackY(z);
+                const arch = new THREE.Mesh(
+                    new THREE.TorusGeometry(TRACK_WIDTH / 2 + 1.5, 0.55, 8, 32, Math.PI),
+                    new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending })
+                );
+                arch.position.set(0, y + 1.0, z);
+                scene.add(arch);
+
+                const outerArch = new THREE.Mesh(
+                    new THREE.TorusGeometry(TRACK_WIDTH / 2 + 2.4, 0.22, 6, 32, Math.PI),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending })
+                );
+                outerArch.position.set(0, y + 1.0, z);
+                scene.add(outerArch);
+            });
+        }
+
+        // 코스 장애물 및 이펙트 배열
+        let gateMesh = null;
+        const pinballBumpers = [];
+        const pinballBoxes = [];
+        const movingFlippers = [];
+        const boostPads = [];
+        const thwomps = [];
+        const pendulums = [];
+        const ruinHammers = [];
+        const ruinSaws = [];
+        const ruinSpikes = [];
+        const ruinFlames = [];
+        const skillEffects = [];
+
+        function createZoneFloorTexture(zoneId) {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            if (zoneId === 'pinball') {
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+                ctx.lineWidth = 4;
+                for (let i = 0; i <= 256; i += 32) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+                }
+            } else if (zoneId === 'sonic') {
+                for (let y = 0; y < 8; y++) {
+                    for (let x = 0; x < 8; x++) {
+                        ctx.fillStyle = (x + y) % 2 === 0 ? '#16a34a' : '#15803d';
+                        ctx.fillRect(x * 32, y * 32, 32, 32);
+                    }
+                }
+            } else if (zoneId === 'pokemon') {
+                ctx.fillStyle = '#334155';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 6;
+                ctx.strokeRect(12, 12, 232, 232);
+                ctx.beginPath(); ctx.moveTo(0, 128); ctx.lineTo(256, 128); ctx.stroke();
+            } else if (zoneId === 'mario') {
+                ctx.fillStyle = '#b45309';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#78350f';
+                ctx.lineWidth = 4;
+                for (let y = 0; y < 256; y += 32) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+                    const offset = (y / 32) % 2 === 0 ? 0 : 32;
+                    for (let x = offset; x < 256; x += 64) {
+                        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 32); ctx.stroke();
+                    }
+                }
+            } else {
+                ctx.fillStyle = '#44403c';
+                ctx.fillRect(0, 0, 256, 256);
+                ctx.strokeStyle = '#292524';
+                ctx.lineWidth = 6;
+                for (let i = 0; i <= 256; i += 64) {
+                    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+                }
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(1, 6);
+            return tex;
+        }
+
+        function createCheckerTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 64;
+            const ctx = c.getContext('2d');
+            const size = 16;
+            for (let y = 0; y < 4; y++) {
+                for (let x = 0; x < 16; x++) {
+                    ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#0f172a';
+                    ctx.fillRect(x * size, y * size, size, size);
+                }
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        function buildStadium() {
+            const standMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.15 });
+            const crowdColors = [0xef4444, 0xfacc15, 0x38bdf8, 0xa855f7, 0x22c55e, 0xf97316, 0xf43f5e];
+            const towerGeo = new THREE.BoxGeometry(1.4, 42, 1.4);
+            const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.3 });
+            const lampGeo = new THREE.BoxGeometry(6, 2.6, 1.2);
+            const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+
+            ZONES.filter(z => z.mode === '3D').forEach(zone => {
+                const len = zone.end - zone.start;
+                const midZ = (zone.start + zone.end) / 2;
+                const midY = getTrackY(midZ);
+
+                for (const side of [-1, 1]) {
+                    for (let tier = 0; tier < 3; tier++) {
+                        const stand = new THREE.Mesh(new THREE.BoxGeometry(6, 2.5 + tier * 2.5, len), standMat);
+                        stand.position.set(side * (TRACK_WIDTH / 2 + 8 + tier * 6), midY + 1 + tier * 2.5, midZ);
+                        stand.rotation.x = Math.atan(TRACK_SLOPE);
+                        scene.add(stand);
+
+                        for (let z = zone.start + 6; z < zone.end - 4; z += 10) {
+                            const dot = new THREE.Mesh(
+                                new THREE.BoxGeometry(1.1, 1.3, 1.1),
+                                new THREE.MeshBasicMaterial({ color: crowdColors[(Math.floor(z) + tier) % crowdColors.length] })
+                            );
+                            dot.position.set(side * (TRACK_WIDTH / 2 + 8 + tier * 6), getTrackY(z) + 3.2 + tier * 3.8, z);
+                            scene.add(dot);
+                        }
+                    }
+                }
+
+                for (let z = zone.start + 25; z < zone.end - 10; z += 65) {
+                    for (const side of [-1, 1]) {
+                        const tx = side * (TRACK_WIDTH / 2 + 24);
+                        const ty = getTrackY(z);
+                        const tower = new THREE.Mesh(towerGeo, towerMat);
+                        tower.position.set(tx, ty + 20, z);
+                        scene.add(tower);
+
+                        const lamp = new THREE.Mesh(lampGeo, lampMat);
+                        lamp.position.set(tx, ty + 41, z);
+                        lamp.lookAt(0, ty, z);
+                        scene.add(lamp);
+                    }
+
+                    const arch = new THREE.Mesh(
+                        new THREE.TorusGeometry(TRACK_WIDTH / 2 + 24, 0.8, 6, 24, Math.PI),
+                        new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.65, roughness: 0.3 })
+                    );
+                    arch.position.set(0, getTrackY(z) + 12, z);
+                    scene.add(arch);
+                }
+            });
+        }
+
+        function buildCourse() {
+            buildAtmosphereParticles();
+            buildZoneGates();
+            buildStadium();
+            const angle = Math.atan(TRACK_SLOPE);
+
+            ZONES.forEach((zone) => {
+                const len = zone.end - zone.start;
+                const midZ = (zone.start + zone.end) / 2;
+                const midY = getTrackY(midZ);
+
+                const floorTex = createZoneFloorTexture(zone.id);
+                const floorMat = new THREE.MeshStandardMaterial({
+                    map: floorTex,
+                    color: 0xffffff,
+                    roughness: zone.id === 'pinball' ? 0.22 : zone.id === 'sonic' ? 0.85 : 0.72,
+                    metalness: zone.id === 'pinball' ? 0.35 : zone.id === 'pokemon' ? 0.3 : 0.12
+                });
+                const floor = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH, 1, len), floorMat);
+                floor.position.set(0, midY - 0.5, midZ);
+                floor.rotation.x = angle;
+                scene.add(floor);
+
+                const wallMat = new THREE.MeshStandardMaterial({
+                    color: zone.wall,
+                    roughness: zone.id === 'pinball' ? 0.35 : 0.6,
+                    metalness: zone.id === 'pinball' ? 0.55 : 0.2
+                });
+                const railGlowMat = new THREE.MeshBasicMaterial({
+                    color: zone.id === 'pinball' ? 0x38bdf8 : zone.id === 'sonic' ? 0xfacc15 : zone.id === 'pokemon' ? 0xef4444 : zone.id === 'mario' ? 0x4ade80 : 0xf59e0b
+                });
+                for (const side of [-1, 1]) {
+                    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.8, len), wallMat);
+                    wall.position.set(side * (TRACK_WIDTH / 2 + 0.45), midY + 1.0, midZ);
+                    wall.rotation.x = angle;
+                    scene.add(wall);
+
+                    const glowRail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.25, len), railGlowMat);
+                    glowRail.position.set(side * (TRACK_WIDTH / 2 + 0.45), midY + 2.52, midZ);
+                    glowRail.rotation.x = angle;
+                    scene.add(glowRail);
+                }
+
+                if (zone.id === 'pinball') {
+                    gateMesh = new THREE.Mesh(
+                        new THREE.BoxGeometry(TRACK_WIDTH, 2.8, 0.8),
+                        new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.4, metalness: 0.5, roughness: 0.3 })
+                    );
+                    gateMesh.position.set(0, getTrackY(10) + 1.4, 10);
+                    scene.add(gateMesh);
+
+                    const guideMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.3, metalness: 0.2 });
+                    for (const side of [-1, 1]) {
+                        const gx = side * (TRACK_WIDTH / 2 - 0.8);
+                        const gz = 42;
+                        const guide = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.4, 38), guideMat);
+                        guide.position.set(gx, getTrackY(gz) + 0.7, gz);
+                        guide.rotation.x = angle;
+                        scene.add(guide);
+                        pinballBoxes.push({ x: gx, z: gz, hw: 0.75, hl: 19, bounce: 0.85, kick: 2.5 });
+                    }
+
+                    const padColors = [0x34d399, 0x78350f, 0xef4444, 0x78350f, 0x34d399];
+                    for (let i = 0; i < 5; i++) {
+                        const px = (i - 2) * 3.1;
+                        const pz = 24 + (i === 2 ? 5 : 0);
+                        const pad = new THREE.Mesh(
+                            new THREE.BoxGeometry(1.5, 0.6, 1.5),
+                            new THREE.MeshStandardMaterial({ color: padColors[i], roughness: 0.3, metalness: 0.2 })
+                        );
+                        pad.position.set(px, getTrackY(pz) + 0.3, pz);
+                        pad.rotation.x = angle;
+                        scene.add(pad);
+                        pinballBoxes.push({ x: px, z: pz, hw: 0.75, hl: 0.75, bounce: 0.85, kick: 3.0 });
+                    }
+
+                    const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
+                    const bumperDefs = [
+                        { x: -4.2, z: 42, c: 0xfb923c },
+                        { x: 4.2, z: 42, c: 0xfb923c },
+                        { x: 0, z: 58, c: 0xef4444 },
+                        { x: -4.2, z: 80, c: 0xfb923c },
+                        { x: 4.2, z: 80, c: 0xfb923c }
+                    ];
+                    bumperDefs.forEach(({ x, z, c }) => {
+                        const g = new THREE.Group();
+                        const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 0.9, 20), rimMat);
+                        const cap = new THREE.Mesh(
+                            new THREE.CylinderGeometry(1.4, 1.4, 1.15, 20),
+                            new THREE.MeshStandardMaterial({ color: c, roughness: 0.25, metalness: 0.2 })
+                        );
+                        g.add(rim, cap);
+                        g.position.set(x, getTrackY(z) + 0.55, z);
+                        scene.add(g);
+                        pinballBumpers.push({ x, z, r: 1.75, mesh: g });
+                    });
+
+                    const slingMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35, metalness: 0.2 });
+                    for (const side of [-1, 1]) {
+                        const sx = side * 5.2;
+                        const sz = 96;
+                        const sling = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 6.5), slingMat);
+                        sling.position.set(sx, getTrackY(sz) + 0.6, sz);
+                        sling.rotation.y = side * 0.35;
+                        scene.add(sling);
+                        pinballBoxes.push({ x: sx, z: sz, hw: 1.1, hl: 3.25, bounce: 1.05, kick: 9.0 });
+                    }
+
+                    const flipperGeo = new THREE.BoxGeometry(4.8, 1.1, 1.1);
+                    const flipperMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.35 });
+                    const flipperEdgeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+                    for (let i = 0; i < 4; i++) {
+                        const z = 48 + i * 19;
+                        const g = new THREE.Group();
+                        const body = new THREE.Mesh(flipperGeo, flipperMat);
+                        const edge = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.9, 1.3), flipperEdgeMat);
+                        g.add(edge, body);
+                        g.position.set(0, getTrackY(z) + 0.55, z);
+                        scene.add(g);
+                        movingFlippers.push({
+                            mesh: g, z,
+                            baseX: (i % 2 === 0 ? -2.4 : 2.4),
+                            amp: 2.8,
+                            speed: 2.3 + (i % 2) * 0.5,
+                            phase: i * 1.6,
+                            halfW: 2.4
+                        });
+                    }
+                }
+
+                if (zone.id === 'sonic') {
+                    const padGeo = new THREE.BoxGeometry(4.5, 0.2, 4.5);
+                    const padMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+                    const ringGeo = new THREE.TorusGeometry(0.95, 0.18, 8, 16);
+                    const ringMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.6, metalness: 0.9, roughness: 0.15 });
+
+                    for (let i = 0; i < 7; i++) {
+                        const z = 132 + i * 17;
+                        const x = ((i % 3) - 1) * 4.2;
+                        const y = getTrackY(z);
+
+                        const pad = new THREE.Mesh(padGeo, padMat);
+                        pad.position.set(x, y + 0.12, z);
+                        pad.rotation.x = angle;
+                        scene.add(pad);
+                        boostPads.push({ x, z, r: 2.6 });
+
+                        const ring = new THREE.Mesh(ringGeo, ringMat);
+                        ring.position.set(x, y + 1.8, z);
+                        scene.add(ring);
+
+                        for (const side of [-1, 1]) {
+                            const trunk = new THREE.Mesh(
+                                new THREE.CylinderGeometry(0.35, 0.55, 6.5, 6),
+                                new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 })
+                            );
+                            trunk.position.set(side * (TRACK_WIDTH / 2 + 2.8), y + 3.0, z);
+                            scene.add(trunk);
+
+                            const leaf = new THREE.Mesh(
+                                new THREE.ConeGeometry(2.8, 2.2, 6),
+                                new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 })
+                            );
+                            leaf.position.set(side * (TRACK_WIDTH / 2 + 2.8), y + 6.8, z);
+                            scene.add(leaf);
+                        }
+                    }
+
+                    const loopBaseY = getTrackY(LOOP_Z);
+                    const loopSegs = 28;
+                    const segLen = (2 * Math.PI * LOOP_RADIUS) / loopSegs + 0.45;
+                    const segGeo = new THREE.BoxGeometry(TRACK_WIDTH, 1.1, segLen);
+                    const segMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85, metalness: 0.1 });
+                    const railGeo = new THREE.BoxGeometry(0.85, 2.4, segLen);
+                    const railMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
+
+                    for (let i = 0; i < loopSegs; i++) {
+                        const theta = (i / loopSegs) * Math.PI * 2;
+                        const ly = loopBaseY + LOOP_RADIUS - Math.cos(theta) * LOOP_RADIUS;
+                        const lz = LOOP_Z + Math.sin(theta) * LOOP_RADIUS;
+
+                        const seg = new THREE.Mesh(segGeo, segMat);
+                        seg.position.set(0, ly, lz);
+                        seg.rotation.x = -theta;
+                        scene.add(seg);
+
+                        for (const side of [-1, 1]) {
+                            const rail = new THREE.Mesh(railGeo, railMat);
+                            rail.position.set(side * (TRACK_WIDTH / 2 + 0.4), ly + Math.cos(theta) * 0.9, lz - Math.sin(theta) * 0.9);
+                            rail.rotation.x = -theta;
+                            scene.add(rail);
+                        }
+                    }
+                }
+
+                if (zone.id === 'pokemon') {
+                    const pokeRing = new THREE.Mesh(
+                        new THREE.RingGeometry(4.2, 5.2, 32),
+                        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+                    );
+                    pokeRing.rotation.x = -Math.PI / 2 + angle;
+                    pokeRing.position.set(0, getTrackY(315) + 0.08, 315);
+                    scene.add(pokeRing);
+                }
+
+                if (zone.id === 'mario') {
+                    const thGeo = new THREE.BoxGeometry(4.6, 4.2, 3.2);
+                    const thMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7, metalness: 0.2 });
+                    const qGeo = new THREE.BoxGeometry(2.2, 2.2, 2.2);
+                    const qMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.4, metalness: 0.4, roughness: 0.25 });
+                    const brickMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.85, metalness: 0.05 });
+
+                    for (let i = 0; i < 6; i++) {
+                        const z = 395 + i * 19;
+                        const x = (i % 2 === 0 ? -3.4 : 3.4);
+                        const baseY = getTrackY(z);
+
+                        const th = new THREE.Mesh(thGeo, thMat);
+                        th.position.set(x, baseY + 5, z);
+                        scene.add(th);
+                        thwomps.push({ mesh: th, x, z, baseY, phase: i * 1.1 });
+
+                        for (let b = -1; b <= 1; b++) {
+                            const blk = new THREE.Mesh(qGeo, b === 0 ? qMat : brickMat);
+                            blk.position.set(-x * 0.5 + b * 2.25, baseY + 4.8, z + 6);
+                            scene.add(blk);
+                        }
+                    }
+                }
+
+                if (zone.id === 'ruin') {
+                    // 1) 진짜 양날 전투 도끼(진자) 4개
+                    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.16 });
+                    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.3 });
+                    const edgeGlowMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.55, metalness: 0.7, roughness: 0.2 });
+
+                    for (let i = 0; i < 4; i++) {
+                        const z = 528 + i * 30;
+                        const pivotY = getTrackY(z) + 12;
+                        const pivot = new THREE.Group();
+                        pivot.position.set(0, pivotY, z);
+
+                        // 천장 고정 축 & 쇠고리
+                        const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.9, 12), darkSteelMat);
+                        mount.rotation.x = Math.PI / 2;
+                        pivot.add(mount);
+
+                        // 도끼 자루
+                        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 10.6, 10), darkSteelMat);
+                        rod.position.y = -5.3;
+                        pivot.add(rod);
+
+                        // 양날 전투 도끼 머리
+                        const axeCore = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.8, 0.9), darkSteelMat);
+                        axeCore.position.y = -10.3;
+                        pivot.add(axeCore);
+
+                        for (const side of [-1, 1]) {
+                            const blade = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 1.3, 0.42, 6), steelMat);
+                            blade.rotation.x = Math.PI / 2;
+                            blade.scale.set(1.25, 1, 1.05);
+                            blade.position.set(side * 1.9, -10.5, 0);
+                            pivot.add(blade);
+
+                            const razor = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.14, 6, 16, Math.PI), edgeGlowMat);
+                            razor.position.set(side * 2.0, -10.5, 0);
+                            razor.rotation.z = side === 1 ? -Math.PI / 2 : Math.PI / 2;
+                            pivot.add(razor);
+                        }
+
+                        scene.add(pivot);
+                        pendulums.push({ pivot, z, phase: i * 1.3, speed: 2.4 + (i % 2) * 0.5, angle: 0 });
+                    }
+
+                    // 2) 가시 달린 회전 철퇴 망치 3개
+                    for (let i = 0; i < 3; i++) {
+                        const z = 543 + i * 32;
+                        const y = getTrackY(z);
+                        const hub = new THREE.Group();
+                        hub.position.set(0, y + 1.25, z);
+
+                        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.95, 3.0, 12), darkSteelMat);
+                        hub.add(pole);
+
+                        const arm = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.5, 0.5), darkSteelMat);
+                        hub.add(arm);
+
+                        const headMat = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.85, roughness: 0.22 });
+                        const spikeGeo = new THREE.ConeGeometry(0.32, 1.15, 6);
+                        for (const side of [-1, 1]) {
+                            const headGroup = new THREE.Group();
+                            headGroup.position.set(side * 5.6, 0, 0);
+                            headGroup.add(new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.1, 2.5), headMat));
+
+                            // 철퇴 사방 가시
+                            const spikeOffsets = [
+                                [0, 1.4, 0, 0, 0], [0, -1.4, 0, Math.PI, 0],
+                                [0, 0, 1.6, Math.PI / 2, 0], [0, 0, -1.6, -Math.PI / 2, 0],
+                                [side * 1.4, 0, 0, 0, -side * Math.PI / 2]
+                            ];
+                            spikeOffsets.forEach(([sx, sy, sz, rx, rz]) => {
+                                const sp = new THREE.Mesh(spikeGeo, steelMat);
+                                sp.position.set(sx, sy, sz);
+                                sp.rotation.set(rx, 0, rz);
+                                headGroup.add(sp);
+                            });
+                            hub.add(headGroup);
+                        }
+
+                        scene.add(hub);
+                        ruinHammers.push({ hub, z, angle: i * 1.1, speed: (i % 2 === 0 ? 1 : -1) * 2.4 });
+                    }
+
+                    // 3) 12날 톱니가 살아있는 바닥 회전 톱날 6개 (감속 전용)
+                    const hubMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.4 });
+                    const toothGeo = new THREE.ConeGeometry(0.42, 0.95, 4);
+                    for (let i = 0; i < 6; i++) {
+                        const z = 535 + i * 17;
+                        const x = (i % 2 === 0 ? -3.8 : 3.8);
+                        const y = getTrackY(z);
+                        const sawGroup = new THREE.Group();
+                        const blade = new THREE.Group();
+                        blade.add(new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 0.25, 16), steelMat));
+                        for (let t = 0; t < 12; t++) {
+                            const a = (t / 12) * Math.PI * 2;
+                            const tooth = new THREE.Mesh(toothGeo, steelMat);
+                            tooth.position.set(Math.cos(a) * 1.95, 0, Math.sin(a) * 1.95);
+                            tooth.rotation.z = -Math.PI / 2;
+                            tooth.rotation.y = -a;
+                            blade.add(tooth);
+                        }
+                        const center = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.45, 10), hubMat);
+                        sawGroup.add(blade, center);
+                        sawGroup.position.set(x, y + 0.18, z);
+                        sawGroup.rotation.x = angle;
+                        scene.add(sawGroup);
+                        ruinSaws.push({ mesh: sawGroup, blade, x, z, r: 2.2 });
+                    }
+
+                    // 4) [신규] 바닥에서 솟아오르는 쇠창 함정 (Spike Trap) 5개
+                    const spikeConeGeo = new THREE.ConeGeometry(0.32, 2.2, 6);
+                    for (let i = 0; i < 5; i++) {
+                        const z = 524 + i * 24;
+                        const x = (i % 2 === 0 ? 3.5 : -3.5);
+                        const baseY = getTrackY(z);
+                        const trapGroup = new THREE.Group();
+                        for (let sx = -1; sx <= 1; sx++) {
+                            for (let sz = -1; sz <= 1; sz++) {
+                                const spike = new THREE.Mesh(spikeConeGeo, steelMat);
+                                spike.position.set(sx * 1.2, -0.5, sz * 1.2);
+                                trapGroup.add(spike);
+                            }
+                        }
+                        trapGroup.position.set(x, baseY, z);
+                        scene.add(trapGroup);
+                        ruinSpikes.push({ mesh: trapGroup, x, z, baseY, phase: i * 1.2, up: false });
+                    }
+
+                    // 5) [신규] 벽면 불꽃 불기둥 기둥 (Flame Jet) 4개
+                    for (let i = 0; i < 4; i++) {
+                        const z = 540 + i * 28;
+                        const side = i % 2 === 0 ? -1 : 1;
+                        const y = getTrackY(z);
+                        const nozzle = new THREE.Mesh(
+                            new THREE.CylinderGeometry(0.6, 0.85, 1.4, 8),
+                            darkSteelMat
+                        );
+                        nozzle.rotation.z = Math.PI / 2;
+                        nozzle.position.set(side * (TRACK_WIDTH / 2 + 0.1), y + 1.4, z);
+                        scene.add(nozzle);
+
+                        // 3겹 다층 화염 그룹 (백열 코어 + 주황 중층 + 붉은 외곽)
+                        const flameGroup = new THREE.Group();
+                        flameGroup.position.set(side * (TRACK_WIDTH / 2 - 0.5), y + 1.4, z);
+
+                        const outerFlame = new THREE.Mesh(
+                            new THREE.ConeGeometry(1.75, 10.5, 12, 1, true),
+                            new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.45, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                        );
+                        outerFlame.rotation.z = side * (Math.PI / 2);
+                        outerFlame.position.x = -side * 5.25;
+
+                        const midFlame = new THREE.Mesh(
+                            new THREE.ConeGeometry(1.2, 8.8, 12, 1, true),
+                            new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                        );
+                        midFlame.rotation.z = side * (Math.PI / 2);
+                        midFlame.position.x = -side * 4.4;
+
+                        const coreFlame = new THREE.Mesh(
+                            new THREE.ConeGeometry(0.65, 6.2, 10, 1, true),
+                            new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                        );
+                        coreFlame.rotation.z = side * (Math.PI / 2);
+                        coreFlame.position.x = -side * 3.1;
+
+                        flameGroup.add(outerFlame, midFlame, coreFlame);
+
+                        // 뿜어져 나가는 불티 입자들
+                        const embers = [];
+                        const emberGeo = new THREE.SphereGeometry(0.28, 6, 6);
+                        const emberMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+                        for (let e = 0; e < 8; e++) {
+                            const em = new THREE.Mesh(emberGeo, emberMat);
+                            em.position.set(-side * (1 + Math.random() * 9), (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
+                            flameGroup.add(em);
+                            embers.push({ mesh: em, offset: Math.random(), speed: 1.6 + Math.random() * 1.4 });
+                        }
+
+                        scene.add(flameGroup);
+                        ruinFlames.push({ mesh: flameGroup, outerFlame, midFlame, coreFlame, embers, z, side, phase: i * 1.7, active: false });
+                    }
+                }
+            });
+
+            const finY = getTrackY(TRACK_LENGTH);
+            const finBanner = new THREE.Mesh(
+                new THREE.BoxGeometry(TRACK_WIDTH + 2, 2.8, 1.2),
+                new THREE.MeshBasicMaterial({ map: createCheckerTexture() })
+            );
+            finBanner.position.set(0, finY + 6.5, TRACK_LENGTH);
+            scene.add(finBanner);
+            for (const side of [-1, 1]) {
+                const post = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.45, 0.55, 8.2, 12),
+                    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })
+                );
+                post.position.set(side * (TRACK_WIDTH / 2 + 0.8), finY + 4.1, TRACK_LENGTH);
+                scene.add(post);
+            }
+        }
+
+        buildCourse();
+
+        // 게임 상태 변수 및 구슬/스킬 시스템 초기화
+        let marbles = [];
+        let finishOrder = [];
+        let racing = false;
+        let followId = null;       // 순위표에서 고른 구슬
+        let timeScale = 1;         // 결승 직전 슬로 모션
+        let slowmoT = 0;
+        let slowmoUsed = false;
+        let countdownTimer = null;
+        const LABEL_SIZE = 1.9;
+        let lastLeaderId = null;
+        let leaderBannerT = 0;
+        let isOverview = false;
+        let simSpeed = 1;
+        let marbleCount = 25;
+        let skillTimer = 0;
+        let frameCount = 0;
+
+        let cutsceneActive = false;
+        let cutsceneUsed = false;
+        let cutsceneTime = 0;
+        let cutsceneGroup = null;
+        let goldenGate = null;
+        let goldenBeam = null;
+        let wispOrb = null;
+        let soulOrbs = [];
+
+        // 언덕 구간 20% 확률 지오교 10초 광고 상태
+        let jioAdActive = false;
+        let jioAdChecked = false;
+        let jioAdInterval = null;
+
+        function triggerJioAd() {
+            jioAdActive = true;
+            const overlay = document.getElementById('jio-ad-overlay');
+            const bar = document.getElementById('jio-ad-bar');
+            const countdown = document.getElementById('jio-ad-countdown');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+
+            let remain = 10.0;
+            countdown.textContent = '10';
+            bar.style.width = '100%';
+
+            clearInterval(jioAdInterval);
+            jioAdInterval = setInterval(() => {
+                remain -= 0.1;
+                if (remain <= 0) {
+                    clearInterval(jioAdInterval);
+                    jioAdInterval = null;
+                    jioAdActive = false;
+                    overlay.classList.add('hidden');
+                    overlay.classList.remove('flex');
+                    showBanner('🏁 광고 종료! 경기 재개!');
+                    return;
+                }
+                countdown.textContent = String(Math.ceil(remain));
+                bar.style.width = `${(remain / 10) * 100}%`;
+            }, 100);
+        }
+
+        function createNumberTexture(num, bgHex) {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = bgHex;
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.beginPath();
+            ctx.arc(64, 64, 34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '900 42px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(num), 64, 66);
+            return new THREE.CanvasTexture(c);
+        }
+
+        // 구슬 위에 항상 화면을 향하는 번호표
+        function createLabelTexture(num, colHex) {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.beginPath();
+            ctx.arc(64, 64, 54, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 12;
+            ctx.strokeStyle = colHex;
+            ctx.stroke();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(64, 64, 60, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '900 64px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(num), 64, 69);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function spawnMarbles(count) {
+            marbles.forEach(m => {
+                scene.remove(m.mesh);
+                m.ball.material.map.dispose();
+                m.ball.material.dispose();
+                m.aura.material.dispose();
+                m.label.material.map.dispose();
+                m.label.material.dispose();
+            });
+            lastLeaderId = null;
+            marbles = [];
+            followId = null;
+            slowmoUsed = false;
+            slowmoT = 0;
+            cancelCountdown();
+            finishOrder = [];
+            cutsceneActive = false;
+            cutsceneUsed = false;
+            cutsceneTime = 0;
+            jioAdActive = false;
+            jioAdChecked = false;
+            if (jioAdInterval) {
+                clearInterval(jioAdInterval);
+                jioAdInterval = null;
+            }
+            const adOverlay = document.getElementById('jio-ad-overlay');
+            if (adOverlay) {
+                adOverlay.classList.add('hidden');
+                adOverlay.classList.remove('flex');
+            }
+            if (cutsceneGroup) {
+                scene.remove(cutsceneGroup);
+                cutsceneGroup = null;
+            }
+            document.getElementById('result-modal').classList.add('hidden');
+            document.getElementById('result-modal').classList.remove('flex');
+            if (gateMesh) gateMesh.position.y = getTrackY(10) + 1.4;
+
+            const geo = new THREE.SphereGeometry(MARBLE_RADIUS, 20, 20);
+            for (let i = 0; i < count; i++) {
+                const col = MARBLE_COLORS[i % MARBLE_COLORS.length];
+                const tex = createNumberTexture(i + 1, col);
+                const mat = new THREE.MeshPhysicalMaterial({
+                    map: tex,
+                    roughness: 0.12,
+                    metalness: 0.25,
+                    clearcoat: 1.0,
+                    clearcoatRoughness: 0.08
+                });
+                const ball = new THREE.Mesh(geo, mat);
+                const mesh = new THREE.Group();
+                mesh.add(ball);
+                // 구슬 하단 은은한 가산 합성 아우라 (가벼운 글로우 효과)
+                const aura = new THREE.Mesh(
+                    new THREE.RingGeometry(MARBLE_RADIUS * 0.6, MARBLE_RADIUS * 1.45, 16),
+                    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                );
+                aura.rotation.x = -Math.PI / 2;
+                aura.position.y = -MARBLE_RADIUS + 0.1;
+                mesh.add(aura);
+                const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: createLabelTexture(i + 1, col), depthWrite: false }));
+                label.scale.setScalar(LABEL_SIZE);
+                label.position.y = MARBLE_RADIUS + 1.15;
+                mesh.add(label);
+                const row = Math.floor(i / 5);
+                const colIdx = i % 5;
+                const x = (colIdx - 2) * 2.4 + (Math.random() - 0.5) * 0.4;
+                const z = 2 + row * 1.9;
+                mesh.position.set(x, getTrackY(z) + MARBLE_RADIUS, z);
+                scene.add(mesh);
+
+                marbles.push({
+                    id: i + 1,
+                    color: col,
+                    mesh,
+                    ball,
+                    aura,
+                    label,
+                    rank: i,
+                    pulse: 0,
+                    upT: 0,
+                    downT: 0,
+                    x, z,
+                    vx: 0,
+                    vz: 0,
+                    finished: false,
+                    stun: 0,
+                    boost: 0,
+                    awakened: false,
+                    loopDone: false
+                });
+            }
+            updateLiveRankUI();
+        }
+
+        let bannerTimeout = null;
+        function showBanner(text) {
+            const el = document.getElementById('event-banner');
+            el.textContent = text;
+            el.style.opacity = '1';
+            clearTimeout(bannerTimeout);
+            bannerTimeout = setTimeout(() => { el.style.opacity = '0'; }, 1100);
+        }
+
+        function spawnPokemonSkill(leaderZ) {
+            if (leaderZ < 245 || leaderZ > 385) return;
+            const targetZ = Math.min(375, Math.max(255, leaderZ + (Math.random() - 0.25) * 22));
+            const targetX = (Math.random() - 0.5) * (TRACK_WIDTH - 4);
+            const targetY = getTrackY(targetZ);
+
+            const SKILLS = [
+                { key: 'normal', label: '⚪ 백색 광선!', color: 0xf8fafc, glow: 0xe2e8f0, kind: 'beam' },
+                { key: 'fire', label: '🔥 불기둥!', color: 0xf97316, glow: 0xfef08a, kind: 'stream' },
+                { key: 'water', label: '💧 물대포!', color: 0x0ea5e9, glow: 0xe0f2fe, kind: 'hydro' },
+                { key: 'electric', label: '⚡ 번개!', color: 0xfef08a, glow: 0xfacc15, kind: 'bolt' },
+                { key: 'grass', label: '🌿 햇빛 광선!', color: 0x4ade80, glow: 0xfef08a, kind: 'beam' },
+                { key: 'ice', label: '❄️ 눈보라!', color: 0x7dd3fc, glow: 0xffffff, kind: 'vortex' },
+                { key: 'fighting', label: '👊 기합탄!', color: 0x38bdf8, glow: 0x1d4ed8, kind: 'orb' },
+                { key: 'poison', label: '☠️ 독 폭탄!', color: 0xa855f7, glow: 0x581c87, kind: 'orb' },
+                { key: 'ground', label: '🌍 지진!', color: 0xd97706, glow: 0x1c1917, kind: 'quake' },
+                { key: 'flying', label: '🕊️ 돌풍!', color: 0xe0f2fe, glow: 0x94a3b8, kind: 'vortex' },
+                { key: 'psychic', label: '🔮 염력!', color: 0xf472b6, glow: 0xc084fc, kind: 'ring' },
+                { key: 'bug', label: '🐛 가위 베기!', color: 0x84cc16, glow: 0x3f6212, kind: 'slash' },
+                { key: 'rock', label: '🪨 바위 가시!', color: 0xa8a29e, glow: 0x44403c, kind: 'spike' },
+                { key: 'ghost', label: '👻 그림자 구슬!', color: 0x6366f1, glow: 0x1e1b4b, kind: 'orb' },
+                { key: 'dragon', label: '🐉 별똥별!', color: 0xef4444, glow: 0xf97316, kind: 'meteor' },
+                { key: 'dark', label: '🌑 어둠 베기!', color: 0x334155, glow: 0x0f172a, kind: 'slash' },
+                { key: 'steel', label: '⚙️ 강철 운석!', color: 0xcbd5e1, glow: 0x38bdf8, kind: 'meteor' },
+                { key: 'fairy', label: '🧚 달빛 구슬!', color: 0xfbcfe8, glow: 0xf472b6, kind: 'orb' }
+            ];
+            const sk = SKILLS[Math.floor(Math.random() * SKILLS.length)];
+            showBanner(sk.label);
+
+            const g = new THREE.Group();
+            if (sk.kind === 'bolt') {
+                const boltMat = new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 1.0 });
+                const glowMat = new THREE.MeshBasicMaterial({ color: sk.glow, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending });
+                const pts = [];
+                for (let i = 0; i <= 7; i++) {
+                    const t = i / 7;
+                    pts.push(new THREE.Vector3(
+                        targetX + (i === 0 || i === 7 ? 0 : (Math.random() - 0.5) * 4.2),
+                        targetY + 32 * (1 - t),
+                        targetZ + (i === 0 || i === 7 ? 0 : (Math.random() - 0.5) * 2.8)
+                    ));
+                }
+                const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.05);
+                g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.52, 6, false), boltMat));
+                g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 1.35, 6, false), glowMat));
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(1.6, 5.8, 22),
+                    new THREE.MeshBasicMaterial({ color: sk.glow, side: THREE.DoubleSide, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.set(targetX, targetY + 0.15, targetZ);
+                g.add(ring);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.52, type: 'bolt' });
+                quakeShake = Math.max(quakeShake, 0.75);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 7.8) {
+                        m.stun = 0.48;
+                        m.vz = Math.max(9, m.vz * 0.58);
+                        m.vx += (Math.random() - 0.5) * 9;
+                    }
+                });
+            } else if (sk.kind === 'hydro' || sk.kind === 'stream') {
+                const dir = Math.random() < 0.5 ? -1 : 1;
+                const core = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1.5, 2.2, 20, 14, 1, true),
+                    new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 0.88, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                );
+                core.rotation.z = Math.PI / 2;
+                g.add(core);
+                const ringMat = new THREE.MeshBasicMaterial({ color: sk.glow, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending });
+                for (let i = -3; i <= 3; i++) {
+                    const swirl = new THREE.Mesh(new THREE.TorusGeometry(2.0 + Math.abs(i) * 0.16, 0.3, 6, 16), ringMat);
+                    swirl.rotation.y = Math.PI / 2;
+                    swirl.position.x = i * 2.6;
+                    g.add(swirl);
+                }
+                g.position.set(-dir * 12, targetY + 1.9, targetZ);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.68, type: 'hydro', dir });
+                quakeShake = Math.max(quakeShake, 0.65);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.abs(m.z - targetZ) < 7.5) {
+                        m.vx += dir * 20;
+                        m.vz = Math.max(7, m.vz - 8);
+                    }
+                });
+            } else if (sk.kind === 'beam') {
+                const beam = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1.55, 2.1, 30, 16, 1, true),
+                    new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                );
+                beam.rotation.z = Math.PI / 2;
+                const outer = new THREE.Mesh(
+                    new THREE.CylinderGeometry(2.3, 2.8, 30, 16, 1, true),
+                    new THREE.MeshBasicMaterial({ color: sk.glow, transparent: true, opacity: 0.45, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+                );
+                outer.rotation.z = Math.PI / 2;
+                g.add(outer, beam);
+                g.position.set(0, targetY + 1.9, targetZ);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.65, type: 'quake' });
+                quakeShake = Math.max(quakeShake, 0.85);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.abs(m.z - targetZ) < 6.5) {
+                        m.vx += (Math.random() - 0.5) * 18;
+                        m.vz = Math.max(8, m.vz * 0.7);
+                    }
+                });
+            } else if (sk.kind === 'orb' || sk.kind === 'meteor') {
+                const orb = new THREE.Mesh(
+                    new THREE.SphereGeometry(sk.kind === 'meteor' ? 2.7 : 2.3, 16, 16),
+                    new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 0.96 })
+                );
+                const halo = new THREE.Mesh(
+                    new THREE.SphereGeometry(sk.kind === 'meteor' ? 3.8 : 3.2, 14, 14),
+                    new THREE.MeshBasicMaterial({ color: sk.glow, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false })
+                );
+                g.add(halo, orb);
+                g.position.set(targetX, targetY + (sk.kind === 'meteor' ? 18 : 2.5), targetZ);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.72, type: sk.kind === 'meteor' ? 'meteor' : 'quake' });
+                quakeShake = Math.max(quakeShake, 0.7);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 8.2) {
+                        m.vx += (m.x >= targetX ? 1 : -1) * 16;
+                        m.vz += (Math.random() - 0.45) * 11;
+                    }
+                });
+            } else if (sk.kind === 'slash') {
+                const mat = new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending });
+                for (const rot of [0.78, -0.78]) {
+                    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.45, 11.0), mat);
+                    bar.rotation.y = rot;
+                    g.add(bar);
+                }
+                g.position.set(targetX, targetY + 1.8, targetZ);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.55, type: 'quake' });
+                quakeShake = Math.max(quakeShake, 0.6);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 7.0) {
+                        m.vx += (Math.random() - 0.5) * 16;
+                        m.vz = Math.max(8, m.vz * 0.76);
+                    }
+                });
+            } else if (sk.kind === 'spike') {
+                const mat = new THREE.MeshStandardMaterial({ color: sk.color, roughness: 0.5, metalness: 0.3 });
+                for (let i = 0; i < 5; i++) {
+                    const s = new THREE.Mesh(new THREE.ConeGeometry(1.25, 6.2, 6), mat);
+                    s.position.set((i - 2) * 2.5, 2.2, (Math.random() - 0.5) * 2.5);
+                    g.add(s);
+                }
+                g.position.set(targetX * 0.45, targetY, targetZ);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.8, type: 'quake' });
+                quakeShake = Math.max(quakeShake, 0.8);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.abs(m.z - targetZ) < 6.0) {
+                        m.vx += (Math.random() - 0.5) * 18;
+                        m.vz *= 0.78;
+                    }
+                });
+            } else if (sk.kind === 'vortex' || sk.kind === 'ring') {
+                const rMat = new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+                for (let i = 0; i < 4; i++) {
+                    const r = new THREE.Mesh(new THREE.TorusGeometry(2.8 + i * 1.45, 0.32, 6, 20), rMat);
+                    r.rotation.x = Math.PI / 2;
+                    r.position.y = i * 1.35 + 0.6;
+                    g.add(r);
+                }
+                g.position.set(targetX, targetY, targetZ);
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 0.75, type: 'vortex' });
+                quakeShake = Math.max(quakeShake, 0.55);
+
+                marbles.forEach(m => {
+                    if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 8.5) {
+                        m.vx += (Math.random() - 0.5) * 20;
+                        m.vz += (Math.random() - 0.4) * 10;
+                    }
+                });
+            } else {
+                const angle = Math.atan(TRACK_SLOPE);
+                const crackMat = new THREE.MeshBasicMaterial({ color: sk.glow, transparent: true, opacity: 0.95 });
+                const glowMat = new THREE.MeshBasicMaterial({ color: sk.color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending });
+                for (let b = 0; b < 6; b++) {
+                    const segLen = 8.0 + Math.random() * 6.5;
+                    const yaw = (b - 2.5) * 0.45 + (Math.random() - 0.5) * 0.2;
+                    const crack = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.28, segLen), crackMat);
+                    crack.position.set(targetX * 0.4, targetY + 0.1, targetZ);
+                    crack.rotation.set(angle, yaw, 0);
+                    g.add(crack);
+                    const magma = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, segLen * 0.9), glowMat);
+                    magma.position.set(targetX * 0.4, targetY + 0.14, targetZ);
+                    magma.rotation.set(angle, yaw, 0);
+                    g.add(magma);
+                }
+                scene.add(g);
+                skillEffects.push({ mesh: g, life: 1.05, type: 'quake' });
+                quakeShake = 1.45;
+
+                marbles.forEach(m => {
+                    if (!m.finished && m.z >= 250 && m.z <= 380) {
+                        m.vx += (Math.random() - 0.5) * 20;
+                        m.vz += (Math.random() - 0.45) * 10;
+                    }
+                });
+            }
+        }
+
+        spawnMarbles(marbleCount);
+
+        function createMagicCircleTexture() {
+            const size = 512;
+            const c = document.createElement('canvas');
+            c.width = size;
+            c.height = size;
+            const ctx = c.getContext('2d');
+            const cx = size / 2;
+            const cy = size / 2;
+
+            ctx.clearRect(0, 0, size, size);
+            ctx.strokeStyle = '#fde047';
+            ctx.fillStyle = '#fde047';
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 12;
+
+            [242, 230, 198].forEach((r, idx) => {
+                ctx.lineWidth = idx === 0 ? 5 : idx === 1 ? 3 : 2;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            for (let i = 0; i < 48; i++) {
+                ctx.rotate((Math.PI * 2) / 48);
+                ctx.fillRect(-1.5, -218, 3, (i % 3 === 0 ? 12 : 6));
+            }
+            ctx.restore();
+
+            const hexPts = [];
+            for (let i = 0; i < 6; i++) {
+                const a = (i * Math.PI) / 3 - Math.PI / 2;
+                hexPts.push({ x: cx + Math.cos(a) * 198, y: cy + Math.sin(a) * 198 });
+            }
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            hexPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+            ctx.closePath();
+            ctx.stroke();
+
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(hexPts[1].x, hexPts[1].y);
+            ctx.lineTo(hexPts[3].x, hexPts[3].y);
+            ctx.lineTo(hexPts[5].x, hexPts[5].y);
+            ctx.closePath();
+            ctx.stroke();
+
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(hexPts[0].x, hexPts[0].y);
+            ctx.lineTo(hexPts[2].x, hexPts[2].y);
+            ctx.lineTo(hexPts[4].x, hexPts[4].y);
+            ctx.closePath();
+            ctx.stroke();
+
+            ctx.lineWidth = 2;
+            hexPts.forEach(p => {
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(p.x, p.y);
+                ctx.stroke();
+            });
+
+            for (let i = 0; i < 3; i++) {
+                const a = (i * 2 * Math.PI) / 3 - Math.PI / 2;
+                const sx = cx + Math.cos(a) * 102;
+                const sy = cy + Math.sin(a) * 102;
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(sx, sy, 32, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // 중앙에 새겨진 웅장한 황금빛 '저승의 문' 문양
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.strokeStyle = '#fef08a';
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 22;
+
+            const innerGlow = ctx.createRadialGradient(0, 10, 4, 0, 10, 44);
+            innerGlow.addColorStop(0, 'rgba(254, 249, 195, 0.9)');
+            innerGlow.addColorStop(0.5, 'rgba(245, 158, 11, 0.45)');
+            innerGlow.addColorStop(1, 'rgba(180, 83, 9, 0.0)');
+            ctx.fillStyle = innerGlow;
+            ctx.fillRect(-36, -24, 72, 64);
+
+            ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(-48, -16);
+            ctx.quadraticCurveTo(-28, -22, -20, -34);
+            ctx.lineTo(20, -34);
+            ctx.quadraticCurveTo(28, -22, 48, -16);
+            ctx.lineTo(38, -9);
+            ctx.lineTo(-38, -9);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-24, -38);
+            ctx.lineTo(24, -38);
+            ctx.moveTo(-24, -38);
+            ctx.lineTo(-28, -43);
+            ctx.moveTo(24, -38);
+            ctx.lineTo(28, -43);
+            ctx.stroke();
+
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-42, -9);
+            ctx.lineTo(42, -9);
+            ctx.stroke();
+            ctx.lineWidth = 1.6;
+            for (let rx = -34; rx <= 34; rx += 6.8) {
+                ctx.beginPath();
+                ctx.moveTo(rx, -9);
+                ctx.lineTo(rx, -3);
+                ctx.stroke();
+            }
+
+            ctx.lineWidth = 4;
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+            [-30, 24].forEach(px => {
+                ctx.fillRect(px, -3, 6, 37);
+                ctx.strokeRect(px, -3, 6, 37);
+                ctx.fillRect(px - 2, 34, 10, 4);
+            });
+
+            ctx.lineWidth = 3.5;
+            ctx.fillStyle = 'rgba(254, 240, 138, 0.16)';
+            ctx.fillRect(-24, -3, 48, 37);
+            ctx.strokeRect(-24, -3, 48, 37);
+
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, -3);
+            ctx.lineTo(0, 34);
+            ctx.stroke();
+
+            ctx.lineWidth = 1.4;
+            for (const x of [-18, -12, -6, 6, 12, 18]) {
+                ctx.beginPath();
+                ctx.moveTo(x, -3);
+                ctx.lineTo(x, 34);
+                ctx.stroke();
+            }
+            for (const y of [4, 11, 18, 25]) {
+                ctx.beginPath();
+                ctx.moveTo(-24, y);
+                ctx.lineTo(24, y);
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = '#fef9c3';
+            ctx.lineWidth = 2;
+            [-5.5, 5.5].forEach(kx => {
+                ctx.beginPath();
+                ctx.arc(kx, 15, 3.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            });
+
+            ctx.lineWidth = 2.5;
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.2)';
+            for (let s = 0; s < 3; s++) {
+                const sw = 68 + s * 10;
+                ctx.fillRect(-sw / 2, 34 + s * 4, sw, 4);
+                ctx.strokeRect(-sw / 2, 34 + s * 4, sw, 4);
+            }
+            ctx.restore();
+
+            ctx.fillStyle = '#fef08a';
+            hexPts.forEach(p => {
+                const dx = (p.x - cx) * 1.1;
+                const dy = (p.y - cy) * 1.1;
+                ctx.beginPath();
+                ctx.arc(cx + dx, cy + dy, 7, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            return new THREE.CanvasTexture(c);
+        }
+
+        function startMarble13Cutscene(m13) {
+            cutsceneActive = true;
+            cutsceneUsed = true;
+            cutsceneTime = 0;
+            showBanner('여명이 밝아와 막이 내린다');
+
+            cutsceneGroup = new THREE.Group();
+            const baseZ = Math.max(265, Math.min(355, m13.z + 18));
+            const baseY = getTrackY(baseZ);
+
+            wispOrb = new THREE.Group();
+            const wispCore = new THREE.Mesh(
+                new THREE.SphereGeometry(1.5, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            );
+            const wispAura = new THREE.Mesh(
+                new THREE.SphereGeometry(2.6, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.45 })
+            );
+            wispOrb.add(wispCore, wispAura);
+            wispOrb.position.set(m13.x, getTrackY(m13.z) + 1.5, m13.z);
+            cutsceneGroup.add(wispOrb);
+
+            goldenGate = new THREE.Group();
+            const magicTex = createMagicCircleTexture();
+            const circlePlane = new THREE.Mesh(
+                new THREE.PlaneGeometry(200, 200),
+                new THREE.MeshBasicMaterial({ map: magicTex, transparent: true, opacity: 0.98, side: THREE.DoubleSide, depthWrite: false })
+            );
+            circlePlane.rotation.x = Math.PI / 2;
+
+            const portalGlow = new THREE.Mesh(
+                new THREE.CircleGeometry(88, 48),
+                new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+            );
+            portalGlow.rotation.x = Math.PI / 2;
+            portalGlow.position.y = 0.2;
+
+            goldenGate.add(portalGlow, circlePlane);
+            goldenGate.userData.circlePlane = circlePlane;
+            goldenGate.position.set(0, baseY + 240, baseZ + 12);
+            goldenGate.scale.set(0.01, 0.01, 0.01);
+            cutsceneGroup.add(goldenGate);
+
+            soulOrbs = [];
+            const soulGeo = new THREE.SphereGeometry(0.75, 8, 8);
+            const soulMats = [
+                new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.95 }),
+                new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.9 }),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 })
+            ];
+
+            // 각 구슬에서 여러 개의 영혼 방출
+            marbles.forEach((m, idx) => {
+                if (m.id !== 13 && !m.finished) {
+                    for (let k = 0; k < 3; k++) {
+                        const orb = new THREE.Mesh(soulGeo, soulMats[(idx + k) % soulMats.length]);
+                        orb.position.set(
+                            m.x + (Math.random() - 0.5) * 4,
+                            getTrackY(m.z) + 1.2 + Math.random() * 6,
+                            m.z + (Math.random() - 0.5) * 4
+                        );
+                        orb.scale.setScalar(0.6 + Math.random() * 0.9);
+                        cutsceneGroup.add(orb);
+                        soulOrbs.push({
+                            mesh: orb,
+                            startPos: orb.position.clone(),
+                            angleOffset: idx * 0.7 + k * 2.1 + Math.random() * Math.PI,
+                            spiralScale: 16 + Math.random() * 28,
+                            speedMult: 0.85 + Math.random() * 0.3
+                        });
+                    }
+                }
+            });
+
+            // 트랙 주변과 공중에서 소용돌이치는 대규모 추가 영혼들 (70개)
+            for (let i = 0; i < 70; i++) {
+                const orb = new THREE.Mesh(soulGeo, soulMats[i % soulMats.length]);
+                const rx = (Math.random() - 0.5) * 90;
+                const ry = baseY + Math.random() * 80;
+                const rz = baseZ + (Math.random() - 0.5) * 90;
+                orb.position.set(rx, ry, rz);
+                orb.scale.setScalar(0.5 + Math.random() * 1.1);
+                cutsceneGroup.add(orb);
+                soulOrbs.push({
+                    mesh: orb,
+                    startPos: orb.position.clone(),
+                    angleOffset: Math.random() * Math.PI * 2,
+                    spiralScale: 24 + Math.random() * 42,
+                    speedMult: 0.75 + Math.random() * 0.45
+                });
+            }
+
+            goldenBeam = new THREE.Group();
+            const innerBeam = new THREE.Mesh(
+                new THREE.CylinderGeometry(7, 12, 95, 24, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+            );
+            const outerBeam = new THREE.Mesh(
+                new THREE.CylinderGeometry(11, 18, 95, 24, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0x1d4ed8, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+            );
+            goldenBeam.add(outerBeam, innerBeam);
+            goldenBeam.position.set(0, baseY + 12, baseZ + 4);
+            goldenBeam.visible = false;
+            cutsceneGroup.add(goldenBeam);
+
+            scene.add(cutsceneGroup);
+            m13.mesh.visible = false;
+        }
+
+        function updateCutscene(dt) {
+            cutsceneTime += dt;
+            const gatePos = goldenGate.position;
+            if (goldenGate && goldenGate.userData.circlePlane) {
+                goldenGate.userData.circlePlane.rotation.z -= 1.0 * dt;
+            }
+
+            if (cutsceneTime < 1.3) {
+                const t = cutsceneTime / 1.3;
+                wispOrb.position.y += 22 * dt;
+                wispOrb.position.x = THREE.MathUtils.lerp(wispOrb.position.x, 0, dt * 3);
+                wispOrb.scale.setScalar(1 + Math.sin(cutsceneTime * 20) * 0.15);
+                if (t > 0.35) {
+                    const gt = (t - 0.35) / 0.65;
+                    goldenGate.scale.setScalar(Math.min(1, gt));
+                }
+            } else if (cutsceneTime < 3.0) {
+                const t = Math.min(1, (cutsceneTime - 1.3) / 1.7);
+                goldenGate.scale.setScalar(1 + Math.sin(cutsceneTime * 10) * 0.04);
+                wispOrb.position.lerp(gatePos, dt * 4);
+
+                soulOrbs.forEach(s => {
+                    const localT = Math.min(1, t * s.speedMult);
+                    const spiralR = (1 - localT) * (s.spiralScale || 20);
+                    const theta = s.angleOffset + localT * Math.PI * 6;
+                    const basePos = new THREE.Vector3().lerpVectors(s.startPos, gatePos, localT);
+                    s.mesh.position.set(
+                        basePos.x + Math.cos(theta) * spiralR,
+                        basePos.y,
+                        basePos.z + Math.sin(theta) * spiralR
+                    );
+                });
+            } else if (cutsceneTime < 4.5) {
+                if (!goldenBeam.visible) {
+                    goldenBeam.visible = true;
+                    showBanner('.. .----. -- / - .... . / --. --- -..');
+                    quakeShake = 1.6;
+                }
+                const pulse = 1 + Math.sin(cutsceneTime * 38) * 0.28;
+                goldenBeam.scale.set(pulse, 1, pulse);
+                soulOrbs.forEach(s => { s.mesh.visible = false; });
+                wispOrb.visible = false;
+            } else {
+                cutsceneActive = false;
+                if (cutsceneGroup) {
+                    scene.remove(cutsceneGroup);
+                    cutsceneGroup = null;
+                }
+                const leader = getActiveLeader();
+                const targetZ = leader ? Math.min(370, leader.z + 22) : 340;
+                marbles.forEach(m => {
+                    if (m.finished) return;
+                    if (m.id === 13) {
+                        m.mesh.visible = true;
+                        m.z = Math.max(m.z, targetZ);
+                        m.vz = 48;
+                        m.boost = 4.5;
+                        m.awakened = true;
+                    } else {
+                        m.vz *= 0.05;
+                        m.vx += (Math.random() - 0.5) * 18;
+                        m.stun = 1.4;
+                    }
+                });
+                showBanner('🔥 13번 구슬 전선 복귀! 대역전!');
+            }
+        }
+
+        let time = 0;
+        let lastTime = performance.now();
+        const currentCamPos = new THREE.Vector3(0, 22, -25);
+        const currentLookAt = new THREE.Vector3(0, 0, 15);
+        const targetBg = new THREE.Color(0x050508);
+        let quakeShake = 0;
+
+        function getActiveLeader() {
+            const active = marbles.filter(m => !m.finished);
+            if (active.length === 0) return marbles[marbles.length - 1] || null;
+            active.sort((a, b) => b.z - a.z);
+            return active[0];
+        }
+
+        function updatePhysics(dt) {
+            time += dt;
+            if (atmospherePoints) {
+                atmospherePoints.position.y = Math.sin(time * 0.6) * 1.5;
+            }
+
+            // 움직이는 장애물 애니메이션
+            movingFlippers.forEach(f => {
+                f.x = f.baseX + Math.sin(time * f.speed + f.phase) * f.amp;
+                f.mesh.position.x = f.x;
+            });
+            thwomps.forEach(th => {
+                const cycle = (Math.sin(time * 2.6 + th.phase) + 1) * 0.5;
+                th.yOffset = cycle < 0.25 ? 0.5 : 4.8;
+                th.mesh.position.y = th.baseY + th.yOffset + 2.1;
+            });
+            pendulums.forEach(p => {
+                p.angle = Math.sin(time * p.speed + p.phase) * 0.85;
+                p.pivot.rotation.z = p.angle;
+            });
+            ruinHammers.forEach(h => {
+                h.angle += h.speed * dt;
+                h.hub.rotation.y = h.angle;
+            });
+            ruinSaws.forEach(s => {
+                s.blade.rotation.y += 12 * dt;
+            });
+            ruinSpikes.forEach(sp => {
+                const wave = Math.sin(time * 2.8 + sp.phase);
+                sp.up = wave > 0.35;
+                sp.mesh.position.y = sp.baseY + (sp.up ? 1.1 : -0.9);
+            });
+            ruinFlames.forEach(fl => {
+                const wave = Math.sin(time * 2.4 + fl.phase);
+                fl.active = wave > 0.25;
+                fl.mesh.visible = fl.active;
+                if (fl.active) {
+                    const sc = 0.85 + Math.random() * 0.3;
+                    const lenSc = 0.9 + Math.sin(time * 32 + fl.phase) * 0.14;
+                    fl.outerFlame.scale.set(sc, lenSc, sc);
+                    fl.midFlame.scale.set(sc * 0.95, lenSc * 1.05, sc * 0.95);
+                    fl.coreFlame.scale.set(sc * 0.9, lenSc * 0.98, sc * 0.9);
+                    fl.embers.forEach(e => {
+                        e.offset = (e.offset + dt * e.speed) % 1;
+                        e.mesh.position.x = -fl.side * (1 + e.offset * 9.5);
+                        e.mesh.position.y = Math.sin(time * 18 + e.offset * 10) * 0.65;
+                    });
+                }
+            });
+
+            if (!racing || jioAdActive) return;
+
+            if (cutsceneActive) {
+                updateCutscene(dt);
+                if (quakeShake > 0) quakeShake = Math.max(0, quakeShake - dt * 1.6);
+                return;
+            }
+
+            if (gateMesh && gateMesh.position.y < getTrackY(10) + 12) {
+                gateMesh.position.y += 18 * dt;
+            }
+
+            const leader = getActiveLeader();
+            if (leader && !jioAdChecked && leader.z >= 145 && leader.z < 240) {
+                jioAdChecked = true;
+                if (Math.random() < 0.5) {
+                    triggerJioAd();
+                    return;
+                }
+            }
+            if (leader && leader.z >= 250 && leader.z <= 380) {
+                if (!cutsceneUsed) {
+                    const sorted = [
+                        ...finishOrder,
+                        ...marbles.filter(m => !m.finished).sort((a, b) => b.z - a.z)
+                    ];
+                    const rank13Idx = sorted.findIndex(m => m.id === 13);
+                    if (rank13Idx >= 10) {
+                        startMarble13Cutscene(sorted[rank13Idx]);
+                        return;
+                    }
+                }
+
+                skillTimer -= dt;
+                if (skillTimer <= 0) {
+                    spawnPokemonSkill(leader.z);
+                    skillTimer = 1.9;
+                }
+            }
+
+            for (let i = skillEffects.length - 1; i >= 0; i--) {
+                const eff = skillEffects[i];
+                eff.life -= dt;
+                if (eff.type === 'hydro') {
+                    eff.mesh.position.x += eff.dir * 38 * dt;
+                    eff.mesh.rotation.x += 18 * dt;
+                } else if (eff.type === 'bolt') {
+                    eff.mesh.visible = Math.random() > 0.25;
+                } else if (eff.type === 'meteor') {
+                    eff.mesh.position.y -= 24 * dt;
+                } else if (eff.type === 'vortex') {
+                    eff.mesh.rotation.y += 10 * dt;
+                } else if (eff.type === 'quake') {
+                    const scale = Math.max(0.2, eff.life);
+                    eff.mesh.children.forEach(c => { c.material.opacity = Math.min(0.9, scale); });
+                }
+                if (eff.life <= 0) {
+                    scene.remove(eff.mesh);
+                    skillEffects.splice(i, 1);
+                }
+            }
+            if (quakeShake > 0) quakeShake = Math.max(0, quakeShake - dt * 2.2);
+
+            marbles.forEach(m => {
+                if (m.finished) return;
+
+                if (m.stun > 0) {
+                    m.stun -= dt;
+                    m.mesh.position.x = m.x + (Math.random() - 0.5) * 0.25;
+                    return;
+                }
+
+                // 중력 가속 + 실시간 역전 난기류 (적정 스피드 유지 + 순위 역전 극대화)
+                const boostMult = m.boost > 0 ? 1.5 : 1.0;
+                if (m.boost > 0) m.boost -= dt;
+                const surge = Math.sin(time * 2.1 + m.id * 1.9) * 8.5;
+                const luck = (Math.random() - 0.5) * 20;
+                const awakenBonus = m.awakened ? 4.5 : 0;
+                m.vz += (14.5 + awakenBonus + surge + luck) * dt * boostMult;
+                m.vz *= 0.992;
+                m.vx *= 0.96;
+
+                const maxSpd = m.awakened ? 44 : 40;
+                if (m.vz > maxSpd) m.vz = maxSpd;
+                if (m.vz < 11) m.vz = 11;
+
+                m.x += m.vx * dt;
+                m.z += m.vz * dt;
+
+                const wallLimit = TRACK_WIDTH / 2 - MARBLE_RADIUS - 0.1;
+                if (m.x < -wallLimit) {
+                    m.x = -wallLimit;
+                    m.vx = Math.abs(m.vx) * 0.75 + 1.2;
+                } else if (m.x > wallLimit) {
+                    m.x = wallLimit;
+                    m.vx = -Math.abs(m.vx) * 0.75 - 1.2;
+                }
+
+                if (m.z < 120) {
+                    pinballBoxes.forEach(box => {
+                        const dx = m.x - box.x;
+                        const dz = m.z - box.z;
+                        const overlapX = (box.hw + MARBLE_RADIUS) - Math.abs(dx);
+                        const overlapZ = (box.hl + MARBLE_RADIUS) - Math.abs(dz);
+                        if (overlapX > 0 && overlapZ > 0) {
+                            const dirX = dx >= 0 ? 1 : -1;
+                            m.x += dirX * (overlapX + 0.15);
+                            m.vx = dirX * (Math.abs(m.vx) * 0.6 + box.kick);
+                            m.vz = Math.max(m.vz, 12);
+                        }
+                    });
+                    pinballBumpers.forEach(b => {
+                        const dx = m.x - b.x;
+                        const dz = m.z - b.z;
+                        const dist = Math.hypot(dx, dz);
+                        if (dist < b.r + MARBLE_RADIUS && dist > 0.001) {
+                            const nx = dx / dist;
+                            const dirX = dx >= 0 ? 1 : -1;
+                            m.x = b.x + (Math.abs(nx) < 0.25 ? dirX * 0.65 : nx) * (b.r + MARBLE_RADIUS);
+                            m.vx += dirX * 11;
+                            m.vz = Math.max(m.vz, 12) + 2.5;
+                        }
+                    });
+                    movingFlippers.forEach(f => {
+                        if (Math.abs(m.z - f.z) < 1.3 && Math.abs(m.x - f.x) < f.halfW + MARBLE_RADIUS) {
+                            m.vx += (m.x >= f.x ? 1 : -1) * 10;
+                            m.vz += 4;
+                        }
+                    });
+                }
+
+                if (m.z >= 120 && m.z < 250) {
+                    boostPads.forEach(p => {
+                        if (Math.hypot(m.x - p.x, m.z - p.z) < p.r) {
+                            m.boost = 0.85;
+                            m.vz = Math.max(m.vz, 34);
+                        }
+                    });
+                }
+
+                if (m.z >= 380 && m.z < 510) {
+                    thwomps.forEach(th => {
+                        if (th.yOffset < 1.6 && Math.abs(m.z - th.z) < 2.2 && Math.abs(m.x - th.x) < 2.8) {
+                            m.stun = 0.45;
+                            m.vz *= 0.25;
+                        }
+                    });
+                }
+
+                if (m.z >= 510) {
+                    pendulums.forEach(p => {
+                        const bx = Math.sin(p.angle) * 10.5;
+                        if (Math.abs(m.z - p.z) < 1.5 && Math.abs(m.x - bx) < 2.6) {
+                            m.vx += (m.x >= bx ? 1 : -1) * 18;
+                            m.vz *= 0.72;
+                        }
+                    });
+                    ruinHammers.forEach(h => {
+                        const dx = m.x;
+                        const dz = m.z - h.z;
+                        if (Math.hypot(dx, dz) < 6.4) {
+                            const cosA = Math.cos(h.angle);
+                            const sinA = Math.sin(h.angle);
+                            const along = dx * cosA + dz * sinA;
+                            const perp = -dx * sinA + dz * cosA;
+                            if (Math.abs(along) < 6.2 && Math.abs(perp) < 1.6) {
+                                m.vx += (dx >= 0 ? 1 : -1) * 16;
+                                m.vz += (Math.random() - 0.3) * 8;
+                            }
+                        }
+                    });
+                    ruinSaws.forEach(s => {
+                        const dx = m.x - s.x;
+                        const dz = m.z - s.z;
+                        if (Math.hypot(dx, dz) < s.r + MARBLE_RADIUS) {
+                            m.vz *= 0.96;
+                            m.vx += (dx >= 0 ? 1 : -1) * 1.5;
+                        }
+                    });
+                    ruinSpikes.forEach(sp => {
+                        if (sp.up && Math.abs(m.x - sp.x) < 2.1 && Math.abs(m.z - sp.z) < 2.1) {
+                            m.vz *= 0.85;
+                            m.vx += (Math.random() - 0.5) * 10;
+                        }
+                    });
+                    ruinFlames.forEach(fl => {
+                        if (fl.active && Math.abs(m.z - fl.z) < 1.8) {
+                            const inRange = fl.side === -1 ? m.x < 2.0 : m.x > -2.0;
+                            if (inRange) {
+                                m.vx += -fl.side * 12;
+                                m.vz *= 0.94;
+                            }
+                        }
+                    });
+                }
+
+                let py = getTrackY(m.z) + MARBLE_RADIUS;
+                let pz = m.z;
+                if (m.z > LOOP_Z - 6 && m.z < LOOP_Z + 16) {
+                    const t = (m.z - (LOOP_Z - 6)) / 22;
+                    const theta = t * Math.PI * 2;
+                    py = getTrackY(LOOP_Z) + (LOOP_RADIUS - 0.8) - Math.cos(theta) * (LOOP_RADIUS - 0.8);
+                    pz = LOOP_Z + Math.sin(theta) * (LOOP_RADIUS - 0.8);
+                }
+
+                m.mesh.position.set(m.x, py, pz);
+                m.ball.rotation.x += m.vz * dt * 0.6;
+                m.ball.rotation.z -= m.vx * dt * 0.4;
+
+                if (m.z >= TRACK_LENGTH) {
+                    m.finished = true;
+                    finishOrder.push(m);
+                    if (finishOrder.length === 1) showBanner(`🏁 ${m.id}번 구슬 1등!`);
+                    if (followId === m.id) followId = null;
+                    if (finishOrder.length === marbles.length) {
+                        showFinalResults();
+                    }
+                }
+            });
+
+            for (let i = 0; i < marbles.length; i++) {
+                const a = marbles[i];
+                if (a.finished) continue;
+                for (let j = i + 1; j < marbles.length; j++) {
+                    const b = marbles[j];
+                    if (b.finished) continue;
+                    const dx = b.x - a.x;
+                    const dz = b.z - a.z;
+                    const dist = Math.hypot(dx, dz);
+                    const minDist = MARBLE_RADIUS * 2;
+                    if (dist < minDist && dist > 0.001) {
+                        const overlap = (minDist - dist) * 0.5;
+                        const nx = dx / dist, nz = dz / dist;
+                        a.x -= nx * overlap; a.z -= nz * overlap;
+                        b.x += nx * overlap; b.z += nz * overlap;
+                        const tvx = a.vx; a.vx = b.vx * 0.85; b.vx = tvx * 0.85;
+                    }
+                }
+            }
+        }
+
+        // ───────── 카메라 ─────────
+        // 화면 주사율과 상관없이 같은 속도로 따라가도록 실제 시간 기준으로 보간한다.
+        function damp(rate, dt) { return 1 - Math.exp(-rate * dt); }
+
+        let camClock = 0;
+        const cam = { fz: 6, fy: 0, fx: 0, spread: 6, fov: 55, shot: '', shotTime: 0, lastZoneId: '' };
+        const targetPos = new THREE.Vector3();
+        const targetLookAt = new THREE.Vector3();
+
+        const marker = new THREE.Mesh(
+            new THREE.ConeGeometry(0.55, 1.1, 4),
+            new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+        );
+        marker.rotation.x = Math.PI;
+        marker.visible = false;
+        scene.add(marker);
+
+        function cancelCountdown() {
+            if (countdownTimer) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+            }
+            const el = document.getElementById('countdown');
+            if (el) el.classList.remove('pop');
+        }
+
+        function startCountdown() {
+            const el = document.getElementById('countdown');
+            const steps = ['3', '2', '1', 'GO!'];
+            let i = 0;
+            const tick = () => {
+                el.textContent = steps[i];
+                el.classList.remove('pop');
+                void el.offsetWidth;
+                el.classList.add('pop');
+                if (i === steps.length - 1) {
+                    clearInterval(countdownTimer);
+                    countdownTimer = null;
+                    racing = true;
+                }
+                i++;
+            };
+            tick();
+            countdownTimer = setInterval(tick, 800);
+        }
+
+        function updateCamera(rdt) {
+            camClock += rdt;
+            const leader = getActiveLeader();
+            const followed = followId ? marbles.find(m => m.id === followId && !m.finished) : null;
+            const target = followed || leader;
+            const raceOver = marbles.length > 0 && finishOrder.length === marbles.length;
+
+            // 선두 무리(최대 5개)의 중심과 퍼진 정도
+            const active = marbles.filter(m => !m.finished).sort((a, b) => b.z - a.z);
+            const pack = active.slice(0, 5);
+            let packZ = target ? target.z : 6;
+            let spread = 6;
+            if (pack.length > 0 && !followed) {
+                packZ = pack.reduce((sum, m) => sum + m.z, 0) / pack.length;
+                spread = Math.min(34, pack[0].z - pack[pack.length - 1].z);
+            }
+            const rawZ = !target ? 6 : followed ? target.z : target.z * 0.6 + packZ * 0.4;
+            const focusZ = racing || raceOver ? rawZ : 6;
+            const zone = getZoneAt(target && (racing || raceOver) ? target.z : 0);
+
+            cam.fz += (focusZ - cam.fz) * damp(7, rdt);
+            cam.fx += ((target ? target.x : 0) - cam.fx) * damp(3, rdt);
+            cam.spread += (spread - cam.spread) * damp(1.5, rdt);
+            const fz = cam.fz;
+            const fy = getTrackY(fz);
+            const sp = cam.spread;
+            const portrait = camera.aspect < 1;
+
+            // 배경·안개
+            targetBg.setHex(cutsceneActive ? 0xb45309 : zone.bg);
+            scene.background.lerp(targetBg, damp(cutsceneActive ? 5 : 2.5, rdt));
+            scene.fog.color.copy(scene.background);
+            scene.fog.near = isOverview ? 900 : 120;
+            scene.fog.far = isOverview ? 2800 : 480;
+
+            if (zone.id !== cam.lastZoneId) {
+                cam.lastZoneId = zone.id;
+                document.getElementById('zone-name').textContent = `${zone.name} (${zone.mode})`;
+                document.getElementById('view-mode').textContent = `${zone.mode} VIEW`;
+                document.getElementById('zone-dot').className = `w-3 h-3 rounded-full animate-pulse ${zone.dot}`;
+            }
+            const leadZ = leader && (racing || raceOver) ? leader.z : 0;
+            document.getElementById('leader-progress').style.width = `${Math.min(100, (leadZ / TRACK_LENGTH) * 100)}%`;
+
+            // 장면 고르기
+            let shot;
+            let fovTarget = portrait ? 70 : 55;
+            const inLoop = fz > LOOP_Z - 24 && fz < LOOP_Z + 30;
+            if (cutsceneActive && goldenGate && cutsceneTime < 3.0) {
+                shot = 'cutscene';
+                targetPos.set(0, getTrackY(goldenGate.position.z) + 6, goldenGate.position.z - 8);
+                targetLookAt.set(0, goldenGate.position.y, goldenGate.position.z);
+            } else if (isOverview) {
+                shot = 'overview';
+                targetPos.set(portrait ? 760 : 440, 120, TRACK_LENGTH * 0.5);
+                targetLookAt.set(0, getTrackY(TRACK_LENGTH * 0.5), TRACK_LENGTH * 0.5);
+            } else if (!racing && !raceOver) {
+                // 출발 전: 출발선 주위를 천천히 돈다. 카운트다운 중에는 뒤쪽 낮은 자리로.
+                if (countdownTimer) {
+                    shot = 'grid';
+                    targetPos.set(0, fy + 9, -15);
+                    targetLookAt.set(0, fy, 14);
+                } else {
+                    shot = 'idle';
+                    const a = Math.sin(camClock * 0.22) * 1.1;
+                    targetPos.set(Math.sin(a) * 30, fy + 15, 6 - Math.cos(a) * 30);
+                    targetLookAt.set(0, fy + 1, 9);
+                }
+            } else if (target && target.z > TRACK_LENGTH - 48 && !raceOver) {
+                // 결승선 앞에서 달려오는 구슬을 마주 본다
+                shot = 'finish';
+                targetPos.set(17, getTrackY(TRACK_LENGTH) + 8.5, TRACK_LENGTH - 5);
+                targetLookAt.set(cam.fx * 0.3, fy + 1, (Math.min(TRACK_LENGTH, fz + 3) + TRACK_LENGTH) * 0.5);
+                fovTarget -= 7;
+            } else if (raceOver) {
+                shot = 'podium';
+                const a = camClock * 0.25;
+                targetPos.set(Math.sin(a) * 24, getTrackY(TRACK_LENGTH) + 12, TRACK_LENGTH + 4 + Math.cos(a) * 24);
+                targetLookAt.set(0, getTrackY(TRACK_LENGTH) + 1, TRACK_LENGTH + 2);
+            } else if (zone.mode === '2D' && inLoop) {
+                // 루프 전체가 보이게 물러난다
+                shot = 'loop';
+                const cy = getTrackY(LOOP_Z) + LOOP_RADIUS;
+                const k = (fz - LOOP_Z) * 0.3;
+                targetPos.set(portrait ? 96 : 60, cy + 3, LOOP_Z + 4 + k);
+                targetLookAt.set(0, cy - 2, LOOP_Z + 2 + k);
+            } else if (zone.mode === '2D') {
+                shot = 'side';
+                const mid = fz - sp * 0.3;
+                const dist = (portrait ? 52 : 31) + sp * 0.6;
+                targetPos.set(dist, fy + 8 + sp * 0.12, mid + 8);
+                targetLookAt.set(0, fy + 2, mid + 5);
+            } else {
+                shot = 'chase';
+                let h = 16, back = 25, ahead = 13, side = 0;
+                if (zone.id === 'pinball') {
+                    h = 23; back = 19; ahead = 9;                       // 범퍼가 잘 보이게 위에서
+                } else if (zone.id === 'pokemon') {
+                    side = Math.sin(camClock * 0.35) * 7;               // 천천히 좌우로 흐른다
+                } else if (zone.id === 'ruin') {
+                    h = 13; back = 22; side = Math.sin(camClock * 0.3) * 5;   // 낮게 붙어서
+                }
+                h += sp * 0.28;
+                back += sp * 0.5;
+                if (portrait) { h *= 1.25; back *= 1.25; }
+                targetPos.set(side + cam.fx * 0.25, fy + h, fz - back);
+                targetLookAt.set(cam.fx * 0.35, fy + 1, fz + ahead - sp * 0.25);
+                // 빠를수록 화각을 넓혀 속도감을 준다
+                const v = target ? target.vz : 0;
+                fovTarget += Math.max(0, Math.min(1, (v - 24) / 16)) * 8 + (target && target.boost > 0 ? 4 : 0);
+            }
+
+            // 장면이 바뀐 직후에는 천천히 넘어가서 화면이 튀지 않게 한다
+            if (shot !== cam.shot) {
+                cam.shot = shot;
+                cam.shotTime = 0;
+            }
+            cam.shotTime += rdt;
+            const ease = Math.min(1, cam.shotTime / 1.2);
+            const posRate = 1.5 + 2.3 * ease;
+            const lookRate = 2.2 + 3.3 * ease;
+            currentCamPos.lerp(targetPos, damp(posRate, rdt));
+            currentLookAt.lerp(targetLookAt, damp(lookRate, rdt));
+
+            cam.fov += (fovTarget - cam.fov) * damp(2.5, rdt);
+            if (Math.abs(camera.fov - cam.fov) > 0.01 || camera.userData.aspect !== camera.aspect) {
+                camera.fov = cam.fov;
+                camera.userData.aspect = camera.aspect;
+                camera.updateProjectionMatrix();
+            }
+
+            camera.position.copy(currentCamPos);
+            let roll = 0;
+            if (quakeShake > 0) {
+                // 무작위 떨림 대신 부드러운 파형으로 흔든다
+                const t = camClock;
+                camera.position.x += (Math.sin(t * 47) + Math.sin(t * 29.3)) * 0.5 * quakeShake;
+                camera.position.y += (Math.sin(t * 41) + Math.sin(t * 33.7)) * 0.5 * quakeShake;
+                roll = Math.sin(t * 37) * 0.018 * quakeShake;
+            }
+            camera.lookAt(currentLookAt);
+            if (roll) camera.rotateZ(roll);
+
+            // 순위가 오른 구슬은 번호표가 잠깐 커진다
+            for (const m of marbles) {
+                if (m.pulse > 0) m.pulse = Math.max(0, m.pulse - rdt * 1.8);
+                m.label.scale.setScalar(LABEL_SIZE * (1 + m.pulse * 0.8));
+            }
+            if (leaderBannerT > 0) leaderBannerT -= rdt;
+            if (racing && leader && !leader.finished && !cutsceneActive && leader.z > 25) {
+                if (lastLeaderId !== null && lastLeaderId !== leader.id && leaderBannerT <= 0) {
+                    showBanner(`👑 ${leader.id}번 선두로!`);
+                    leaderBannerT = 2;
+                    leader.pulse = 1.4;
+                    cam.fov -= 4;      // 살짝 당겨 잡는다
+                }
+                lastLeaderId = leader.id;
+            }
+
+            // 지금 따라가는 구슬 위에 표시
+            if (target && racing && !cutsceneActive && target.mesh.visible) {
+                marker.visible = true;
+                marker.material.color.setHex(followed ? 0x22d3ee : 0xfacc15);
+                marker.position.copy(target.mesh.position);
+                marker.position.y += 3.6 + Math.sin(camClock * 6) * 0.2;
+                marker.rotation.y = camClock * 3;
+            } else {
+                marker.visible = false;
+            }
+
+            // 결승선 직전 슬로 모션 (한 번만)
+            if (racing && !slowmoUsed && finishOrder.length === 0 && leader && leader.z > TRACK_LENGTH - 9) {
+                slowmoUsed = true;
+                slowmoT = 1.5;
+            }
+        }
+
+        function updateLiveRankUI() {
+            const list = document.getElementById('live-rank-list');
+            const sorted = [
+                ...finishOrder,
+                ...marbles.filter(m => !m.finished).sort((a, b) => b.z - a.z)
+            ];
+            document.getElementById('finish-count').textContent = `${finishOrder.length} / ${marbles.length}`;
+            const nowT = performance.now();
+            sorted.forEach((m, idx) => {
+                if (racing && !m.finished && m.z > 20) {
+                    if (idx < m.rank) { m.upT = nowT + 900; m.downT = 0; m.pulse = Math.max(m.pulse, 1); }
+                    else if (idx > m.rank) { m.downT = nowT + 900; m.upT = 0; }
+                }
+                m.rank = idx;
+            });
+            list.innerHTML = sorted.map((m, idx) => `
+                <div data-id="${m.id}" class="flex items-center justify-between px-1.5 py-0.5 rounded ${m.id === followId ? 'bg-cyan-400/30 ring-1 ring-cyan-300' : m.upT > nowT ? 'bg-emerald-400/25' : 'bg-white/5'}">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-4 text-center ${idx === 0 ? 'text-yellow-300' : 'text-slate-300'}">${idx + 1}</span>
+                        <span class="w-2 h-2 rounded-full" style="background:${m.color}"></span>
+                        <span>${m.id}번</span>
+                        ${m.upT > nowT ? '<span class="text-emerald-400">▲</span>' : m.downT > nowT ? '<span class="text-rose-400">▼</span>' : ''}
+                    </div>
+                    <span class="text-[9px] ${m.finished ? 'text-emerald-400' : 'text-slate-400'}">${m.finished ? 'GOAL' : Math.floor((m.z / TRACK_LENGTH) * 100) + '%'}</span>
+                </div>
+            `).join('');
+        }
+
+        function showFinalResults() {
+            racing = false;
+            const grid = document.getElementById('result-grid');
+            grid.innerHTML = finishOrder.map((m, idx) => `
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/10 border ${idx === 0 ? 'border-yellow-400 bg-yellow-400/15' : 'border-white/10'}">
+                    <span class="text-xs sm:text-sm font-black w-6 ${idx === 0 ? 'text-yellow-300' : idx === 1 ? 'text-slate-200' : idx === 2 ? 'text-amber-500' : 'text-slate-400'}">${idx + 1}위</span>
+                    <span class="w-3.5 h-3.5 rounded-full border border-white/40" style="background:${m.color}"></span>
+                    <span class="text-xs sm:text-sm font-extrabold">${m.id}번 구슬</span>
+                </div>
+            `).join('');
+            const modal = document.getElementById('result-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const rdt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+            if (slowmoT > 0) slowmoT -= rdt;
+            timeScale += ((slowmoT > 0 ? 0.3 : 1) - timeScale) * damp(8, rdt);
+
+            updatePhysics(rdt * simSpeed * timeScale);
+            updateCamera(rdt);
+            frameCount++;
+            if (frameCount % 3 === 0) updateLiveRankUI();
+            renderer.render(scene, camera);
+        }
+
+        document.getElementById('marble-count-slider').addEventListener('input', (e) => {
+            marbleCount = Number(e.target.value);
+            document.getElementById('marble-count-label').textContent = `${marbleCount}개`;
+            if (!racing) spawnMarbles(marbleCount);
+        });
+
+        document.getElementById('btn-start').addEventListener('click', () => {
+            if (racing || countdownTimer) return;
+            if (finishOrder.length === marbles.length) spawnMarbles(marbleCount);
+            startCountdown();
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            racing = false;
+            spawnMarbles(marbleCount);
+        });
+
+        document.getElementById('btn-close-result').addEventListener('click', () => {
+            racing = false;
+            spawnMarbles(marbleCount);
+        });
+
+        document.getElementById('btn-overview').addEventListener('click', (e) => {
+            isOverview = !isOverview;
+            e.target.textContent = `전체 보기 (${isOverview ? 'ON' : 'OFF'})`;
+            e.target.classList.toggle('bg-purple-600', isOverview);
+        });
+
+        document.querySelectorAll('.speed-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                simSpeed = Number(btn.dataset.speed);
+                document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('bg-purple-600'));
+                document.querySelectorAll('.speed-btn').forEach(b => b.classList.add('bg-slate-800'));
+                btn.classList.remove('bg-slate-800');
+                btn.classList.add('bg-purple-600');
+            });
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        document.getElementById('live-rank-list').addEventListener('pointerdown', (e) => {
+            const row = e.target.closest('[data-id]');
+            if (!row) return;
+            const id = Number(row.dataset.id);
+            const m = marbles.find(x => x.id === id);
+            if (!m || m.finished) return;
+            followId = followId === id ? null : id;
+            updateLiveRankUI();
+        });
+
+        window.onload = () => {
+            lastTime = performance.now();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
