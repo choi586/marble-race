@@ -953,6 +953,58 @@
             return new THREE.CanvasTexture(c);
         }
 
+        // 장애물에 걸린 구슬 위로 무슨 일이 났는지 글자가 떠오른다
+        const popTexCache = {};
+        const pops = [];
+        function popText(m, text, color) {
+            if ((m.popT || 0) > time || pops.length >= 14) return;
+            m.popT = time + 0.8;
+            const key = text + color;
+            if (!popTexCache[key]) {
+                const c = document.createElement('canvas');
+                c.width = 256;
+                c.height = 64;
+                const ctx = c.getContext('2d');
+                ctx.font = '900 40px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.lineWidth = 9;
+                ctx.lineJoin = 'round';
+                ctx.strokeStyle = '#0f172a';
+                ctx.strokeText(text, 128, 34);
+                ctx.fillStyle = color;
+                ctx.fillText(text, 128, 34);
+                popTexCache[key] = new THREE.CanvasTexture(c);
+            }
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: popTexCache[key], transparent: true, depthTest: false, depthWrite: false }));
+            sprite.scale.set(6.4, 1.6, 1);
+            sprite.position.copy(m.mesh.position);
+            sprite.position.y += 3.4;
+            sprite.renderOrder = 5;
+            scene.add(sprite);
+            pops.push({ sprite, life: 0.9 });
+        }
+        function updatePops(rdt) {
+            for (let i = pops.length - 1; i >= 0; i--) {
+                const p = pops[i];
+                p.life -= rdt;
+                p.sprite.position.y += rdt * 3;
+                p.sprite.material.opacity = Math.min(1, p.life * 3);
+                if (p.life <= 0) {
+                    scene.remove(p.sprite);
+                    p.sprite.material.dispose();
+                    pops.splice(i, 1);
+                }
+            }
+        }
+        const ZONE_HINTS = {
+            pinball: '범퍼·막대에 맞으면 옆으로 튕겨요',
+            sonic: '노란 발판을 밟으면 빨라져요',
+            pokemon: '기술이 떨어진 자리의 구슬은 밀리거나 멈춰요',
+            mario: '내려찍는 돌에 깔리면 잠깐 기절해요',
+            ruin: '도끼·망치는 밀치고, 톱·가시·불은 느리게 해요'
+        };
+
         // 구슬 위에 항상 화면을 향하는 번호표
         function createLabelTexture(num, colHex) {
             const c = document.createElement('canvas');
@@ -1075,12 +1127,12 @@
         }
 
         let bannerTimeout = null;
-        function showBanner(text) {
+        function showBanner(text, ms) {
             const el = document.getElementById('event-banner');
             el.textContent = text;
             el.style.opacity = '1';
             clearTimeout(bannerTimeout);
-            bannerTimeout = setTimeout(() => { el.style.opacity = '0'; }, 1100);
+            bannerTimeout = setTimeout(() => { el.style.opacity = '0'; }, ms || 1100);
         }
 
         function spawnPokemonSkill(leaderZ) {
@@ -1663,23 +1715,25 @@
                     scene.remove(cutsceneGroup);
                     cutsceneGroup = null;
                 }
-                const leader = getActiveLeader();
-                const targetZ = leader ? Math.min(370, leader.z + 22) : 340;
+                // 13번은 6등쯤 자리로 돌아오고, 나머지는 살짝만 주춤한다
+                const order = marbles.filter(m => !m.finished && m.id !== 13).sort((a, b) => b.z - a.z);
+                const ref = order[Math.min(5, order.length - 1)];
+                const targetZ = ref ? Math.min(370, ref.z) : 340;
                 marbles.forEach(m => {
                     if (m.finished) return;
                     if (m.id === 13) {
                         m.mesh.visible = true;
                         m.z = Math.max(m.z, targetZ);
-                        m.vz = 48;
-                        m.boost = 4.5;
+                        m.vz = 34;
+                        m.boost = 1.2;
                         m.awakened = true;
                     } else {
-                        m.vz *= 0.05;
-                        m.vx += (Math.random() - 0.5) * 18;
-                        m.stun = 1.4;
+                        m.vz *= 0.7;
+                        m.vx += (Math.random() - 0.5) * 8;
+                        m.stun = 0.25;
                     }
                 });
-                showBanner('🔥 13번 구슬 전선 복귀! 대역전!');
+                showBanner('🔥 13번 구슬 전선 복귀!');
             }
         }
 
@@ -1824,12 +1878,12 @@
                 if (m.boost > 0) m.boost -= dt;
                 const surge = Math.sin(time * 2.1 + m.id * 1.9) * 8.5;
                 const luck = (Math.random() - 0.5) * 20;
-                const awakenBonus = m.awakened ? 4.5 : 0;
+                const awakenBonus = m.awakened ? 1.0 : 0;
                 m.vz += (14.5 + awakenBonus + surge + luck) * dt * boostMult;
                 m.vz *= 0.992;
                 m.vx *= 0.96;
 
-                const maxSpd = m.awakened ? 44 : 40;
+                const maxSpd = m.awakened ? 41 : 40;
                 if (m.vz > maxSpd) m.vz = maxSpd;
                 if (m.vz < 11) m.vz = 11;
 
@@ -1867,6 +1921,7 @@
                             const dirX = dx >= 0 ? 1 : -1;
                             m.x = b.x + (Math.abs(nx) < 0.25 ? dirX * 0.65 : nx) * (b.r + MARBLE_RADIUS);
                             m.vx += dirX * 11;
+                            popText(m, '튕김!', '#7dd3fc');
                             m.vz = Math.max(m.vz, 12) + 2.5;
                         }
                     });
@@ -1874,6 +1929,7 @@
                         if (Math.abs(m.z - f.z) < 1.3 && Math.abs(m.x - f.x) < f.halfW + MARBLE_RADIUS) {
                             m.vx += (m.x >= f.x ? 1 : -1) * 10;
                             m.vz += 4;
+                            popText(m, '튕김!', '#7dd3fc');
                         }
                     });
                 }
@@ -1882,6 +1938,7 @@
                     boostPads.forEach(p => {
                         if (Math.hypot(m.x - p.x, m.z - p.z) < p.r) {
                             m.boost = 0.85;
+                            popText(m, '가속!', '#fde047');
                             m.vz = Math.max(m.vz, 34);
                         }
                     });
@@ -1891,6 +1948,7 @@
                     thwomps.forEach(th => {
                         if (th.yOffset < 1.6 && Math.abs(m.z - th.z) < 2.2 && Math.abs(m.x - th.x) < 2.8) {
                             m.stun = 0.45;
+                            popText(m, '쿵! 기절', '#fca5a5');
                             m.vz *= 0.25;
                         }
                     });
@@ -1901,6 +1959,7 @@
                         const bx = Math.sin(p.angle) * 10.5;
                         if (Math.abs(m.z - p.z) < 1.5 && Math.abs(m.x - bx) < 2.6) {
                             m.vx += (m.x >= bx ? 1 : -1) * 18;
+                            popText(m, '도끼에 밀림', '#fca5a5');
                             m.vz *= 0.72;
                         }
                     });
@@ -1914,6 +1973,7 @@
                             const perp = -dx * sinA + dz * cosA;
                             if (Math.abs(along) < 6.2 && Math.abs(perp) < 1.6) {
                                 m.vx += (dx >= 0 ? 1 : -1) * 16;
+                                popText(m, '망치!', '#fdba74');
                                 m.vz += (Math.random() - 0.3) * 8;
                             }
                         }
@@ -1923,12 +1983,14 @@
                         const dz = m.z - s.z;
                         if (Math.hypot(dx, dz) < s.r + MARBLE_RADIUS) {
                             m.vz *= 0.96;
+                            popText(m, '톱날 감속', '#fca5a5');
                             m.vx += (dx >= 0 ? 1 : -1) * 1.5;
                         }
                     });
                     ruinSpikes.forEach(sp => {
                         if (sp.up && Math.abs(m.x - sp.x) < 2.1 && Math.abs(m.z - sp.z) < 2.1) {
                             m.vz *= 0.85;
+                            popText(m, '가시 감속', '#fca5a5');
                             m.vx += (Math.random() - 0.5) * 10;
                         }
                     });
@@ -1937,6 +1999,7 @@
                             const inRange = fl.side === -1 ? m.x < 2.0 : m.x > -2.0;
                             if (inRange) {
                                 m.vx += -fl.side * 12;
+                                popText(m, '불길!', '#fb923c');
                                 m.vz *= 0.94;
                             }
                         }
@@ -2027,6 +2090,7 @@
                     clearInterval(countdownTimer);
                     countdownTimer = null;
                     racing = true;
+                    showBanner(ZONE_HINTS.pinball, 2600);
                 }
                 i++;
             };
@@ -2073,6 +2137,7 @@
                 cam.lastZoneId = zone.id;
                 document.getElementById('zone-name').textContent = `${zone.name} (${zone.mode})`;
                 document.getElementById('view-mode').textContent = `${zone.mode} VIEW`;
+                if (racing && ZONE_HINTS[zone.id]) showBanner(ZONE_HINTS[zone.id], 2600);
                 document.getElementById('zone-dot').className = `w-3 h-3 rounded-full animate-pulse ${zone.dot}`;
             }
             const leadZ = leader && (racing || raceOver) ? leader.z : 0;
@@ -2103,11 +2168,11 @@
                     targetLookAt.set(0, fy + 1, 9);
                 }
             } else if (target && target.z > TRACK_LENGTH - 48 && !raceOver) {
-                // 결승선 앞에서 달려오는 구슬을 마주 본다
+                // 결승선 위에서 멈춰 서서 들어오는 구슬을 내려다본다
                 shot = 'finish';
-                targetPos.set(17, getTrackY(TRACK_LENGTH) + 8.5, TRACK_LENGTH - 5);
-                targetLookAt.set(cam.fx * 0.3, fy + 1, (Math.min(TRACK_LENGTH, fz + 3) + TRACK_LENGTH) * 0.5);
-                fovTarget -= 7;
+                targetPos.set(cam.fx * 0.2, getTrackY(TRACK_LENGTH) + 19, TRACK_LENGTH - 24);
+                targetLookAt.set(cam.fx * 0.3, getTrackY(TRACK_LENGTH) + 0.5, TRACK_LENGTH - 3);
+                fovTarget -= 5;
             } else if (raceOver) {
                 shot = 'podium';
                 const a = camClock * 0.25;
@@ -2177,6 +2242,7 @@
             camera.lookAt(currentLookAt);
             if (roll) camera.rotateZ(roll);
 
+            updatePops(rdt);
             // 순위가 오른 구슬은 번호표가 잠깐 커진다
             for (const m of marbles) {
                 if (m.pulse > 0) m.pulse = Math.max(0, m.pulse - rdt * 1.8);
