@@ -1204,7 +1204,8 @@
                 { key: 'steel', label: '⚙️ 강철 운석!', color: 0xcbd5e1, glow: 0x38bdf8, kind: 'meteor' },
                 { key: 'fairy', label: '🧚 달빛 구슬!', color: 0xfbcfe8, glow: 0xf472b6, kind: 'orb' }
             ];
-            const sk = SKILLS[Math.floor(Math.random() * SKILLS.length)];
+            // 번개는 세 번에 한 번꼴로 자주 나오게 한다
+            const sk = Math.random() < 0.35 ? SKILLS.find(k => k.kind === 'bolt') : SKILLS[Math.floor(Math.random() * SKILLS.length)];
             showBanner(sk.label);
 
             const g = new THREE.Group();
@@ -1891,12 +1892,13 @@
             if (flipT > 0) flipT -= dt;
             if (leader && !flipUsed && leader.z >= FLIP_Z && marbles.length > 2) {
                 flipUsed = true;
-                flipT = 2.8;
-                showBanner('🔄 역전 타임! 뒤쪽 구슬이 빨라져요', 2800);
+                flipT = 3.6;
+                showBanner('🔄 역전 타임! 뒤쪽 구슬이 빨라져요', 3600);
                 const n = marbles.length - 1;
                 marbles.forEach(m => {
                     if (m.finished) return;
                     const r = m.rank / n;
+                    m.flipR = r;      // 시작할 때의 순위도 기억해 둔다
                     if (r > 0.55) popText(m, '역전 가속!', '#f0abfc');
                     else if (r < 0.25) popText(m, '맞바람!', '#94a3b8');
                 });
@@ -1917,7 +1919,7 @@
                 skillTimer -= dt;
                 if (skillTimer <= 0) {
                     spawnPokemonSkill(leader.z);
-                    skillTimer = 1.9;
+                    skillTimer = 1.3;
                 }
             }
 
@@ -1965,9 +1967,10 @@
 
                 let maxSpd = m.awakened ? 41 : 40;
                 if (flipT > 0) {
-                    const r = m.rank / Math.max(1, marbles.length - 1);   // 0 = 선두, 1 = 꼴찌
-                    m.vz += (r - 0.4) * 80 * dt;
-                    maxSpd = 20 + r * 32;
+                    // 지금 순위와 시작할 때 순위를 반반 섞는다. 0 = 선두, 1 = 꼴찌
+                    const r = 0.5 * m.rank / Math.max(1, marbles.length - 1) + 0.5 * (m.flipR || 0);
+                    m.vz += (r - 0.4) * 140 * dt;
+                    maxSpd = 15 + r * 43;
                 }
                 if (m.vz > maxSpd) m.vz = maxSpd;
                 if (m.vz < 11) m.vz = 11;
