@@ -304,6 +304,7 @@
         const movingFlippers = [];
         const boostPads = [];
         const thwomps = [];
+        const luckyBlocks = [];
         const pendulums = [];
         const ruinHammers = [];
         const ruinSaws = [];
@@ -656,15 +657,34 @@
                         const x = (i % 2 === 0 ? -3.4 : 3.4);
                         const baseY = getTrackY(z);
 
-                        const th = new THREE.Mesh(thGeo, thMat);
+                        const th = new THREE.Mesh(thGeo, thMat.clone());
                         th.position.set(x, baseY + 5, z);
                         scene.add(th);
-                        thwomps.push({ mesh: th, x, z, baseY, phase: i * 1.1 });
+                        // 돌이 떨어지는 자리를 바닥에 빨갛게 표시
+                        const warn = new THREE.Mesh(
+                            new THREE.BoxGeometry(5.0, 0.12, 3.6),
+                            new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.3 })
+                        );
+                        warn.position.set(x, baseY + 0.58, z);
+                        warn.rotation.x = angle;
+                        scene.add(warn);
+                        thwomps.push({ mesh: th, warn, x, z, baseY, phase: i * 1.1, yOffset: 4.8 });
 
                         for (let b = -1; b <= 1; b++) {
                             const blk = new THREE.Mesh(qGeo, b === 0 ? qMat : brickMat);
-                            blk.position.set(-x * 0.5 + b * 2.25, baseY + 4.8, z + 6);
+                            blk.position.set(-x * 0.5 + b * 2.25, getTrackY(z + 6) + 3.1, z + 6);
                             scene.add(blk);
+                            if (b === 0) {
+                                // 노란 블록 밑을 지나면 빨라진다. 바닥에 노란 발판으로 표시.
+                                const pad = new THREE.Mesh(
+                                    new THREE.BoxGeometry(2.6, 0.12, 2.6),
+                                    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.75 })
+                                );
+                                pad.position.set(blk.position.x, getTrackY(z + 6) + 0.58, z + 6);
+                                pad.rotation.x = angle;
+                                scene.add(pad);
+                                luckyBlocks.push({ mesh: blk, x: blk.position.x, z: z + 6, baseY: blk.position.y, bump: 0 });
+                            }
                         }
                     }
                 }
@@ -957,7 +977,7 @@
         const popTexCache = {};
         const pops = [];
         function popText(m, text, color) {
-            if ((m.popT || 0) > time || pops.length >= 14) return;
+            if ((m.popT || 0) > time || pops.length >= 22) return;
             m.popT = time + 0.8;
             const key = text + color;
             if (!popTexCache[key]) {
@@ -1001,7 +1021,7 @@
             pinball: '범퍼·막대에 맞으면 옆으로 튕겨요',
             sonic: '노란 발판을 밟으면 빨라져요',
             pokemon: '기술이 떨어진 자리의 구슬은 밀리거나 멈춰요',
-            mario: '내려찍는 돌에 깔리면 잠깐 기절해요',
+            mario: '빨간 바닥 위 돌에 깔리면 기절 · 노란 블록 밑은 가속',
             ruin: '도끼·망치는 밀치고, 톱·가시·불은 느리게 해요'
         };
 
@@ -1200,6 +1220,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 7.8) {
+                        popText(m, '감전! 멈춤', '#fde047');
                         m.stun = 0.48;
                         m.vz = Math.max(9, m.vz * 0.58);
                         m.vx += (Math.random() - 0.5) * 9;
@@ -1227,6 +1248,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.abs(m.z - targetZ) < 7.5) {
+                        popText(m, '옆으로 밀림', '#7dd3fc');
                         m.vx += dir * 20;
                         m.vz = Math.max(7, m.vz - 8);
                     }
@@ -1250,6 +1272,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.abs(m.z - targetZ) < 6.5) {
+                        popText(m, '광선! 감속', '#fca5a5');
                         m.vx += (Math.random() - 0.5) * 18;
                         m.vz = Math.max(8, m.vz * 0.7);
                     }
@@ -1271,6 +1294,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 8.2) {
+                        popText(m, '폭발! 튕김', '#fdba74');
                         m.vx += (m.x >= targetX ? 1 : -1) * 16;
                         m.vz += (Math.random() - 0.45) * 11;
                     }
@@ -1289,6 +1313,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 7.0) {
+                        popText(m, '베임! 감속', '#fca5a5');
                         m.vx += (Math.random() - 0.5) * 16;
                         m.vz = Math.max(8, m.vz * 0.76);
                     }
@@ -1307,6 +1332,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.abs(m.z - targetZ) < 6.0) {
+                        popText(m, '가시! 감속', '#fca5a5');
                         m.vx += (Math.random() - 0.5) * 18;
                         m.vz *= 0.78;
                     }
@@ -1326,6 +1352,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && Math.hypot(m.x - targetX, m.z - targetZ) < 8.5) {
+                        popText(m, '휩쓸림', '#c4b5fd');
                         m.vx += (Math.random() - 0.5) * 20;
                         m.vz += (Math.random() - 0.4) * 10;
                     }
@@ -1352,6 +1379,7 @@
 
                 marbles.forEach(m => {
                     if (!m.finished && m.z >= 250 && m.z <= 380) {
+                        popText(m, '흔들림', '#fdba74');
                         m.vx += (Math.random() - 0.5) * 20;
                         m.vz += (Math.random() - 0.45) * 10;
                     }
@@ -1770,9 +1798,24 @@
                 f.mesh.position.x = f.x;
             });
             thwomps.forEach(th => {
-                const cycle = (Math.sin(time * 2.6 + th.phase) + 1) * 0.5;
-                th.yOffset = cycle < 0.25 ? 0.5 : 4.8;
-                th.mesh.position.y = th.baseY + th.yOffset + 2.1;
+                // 위에서 떨다가 → 쿵 내려찍고 → 잠깐 눌렀다가 → 천천히 올라간다
+                const u = (time * 0.42 + th.phase * 0.16) % 1;
+                let y = 4.8, warnK = 0, shake = 0;
+                if (u < 0.36) { y = 4.8; }
+                else if (u < 0.55) { warnK = (u - 0.36) / 0.19; shake = warnK; }
+                else if (u < 0.61) { const k = (u - 0.55) / 0.06; y = 4.8 - 4.3 * k * k; warnK = 1; }
+                else if (u < 0.78) { y = 0.5; warnK = 1; }
+                else { const k = (u - 0.78) / 0.22; y = 0.5 + 4.3 * k; }
+                th.yOffset = y;
+                th.mesh.position.y = th.baseY + y + 2.1;
+                th.mesh.position.x = th.x + Math.sin(time * 60) * 0.12 * shake;
+                th.warn.material.opacity = 0.25 + warnK * 0.65;
+                th.mesh.material.emissive.setHex(0xdc2626);
+                th.mesh.material.emissiveIntensity = warnK * 0.7;
+            });
+            luckyBlocks.forEach(lb => {
+                if (lb.bump > 0) lb.bump = Math.max(0, lb.bump - dt * 4);
+                lb.mesh.position.y = lb.baseY + Math.sin(lb.bump * Math.PI) * 1.1;
             });
             pendulums.forEach(p => {
                 p.angle = Math.sin(time * p.speed + p.phase) * 0.85;
@@ -1952,6 +1995,14 @@
                 }
 
                 if (m.z >= 380 && m.z < 510) {
+                    luckyBlocks.forEach(lb => {
+                        if (Math.abs(m.z - lb.z) < 1.3 && Math.abs(m.x - lb.x) < 1.5) {
+                            m.boost = 0.7;
+                            m.vz = Math.max(m.vz, 32);
+                            lb.bump = 1;
+                            popText(m, '블록 가속!', '#fde047');
+                        }
+                    });
                     thwomps.forEach(th => {
                         if (th.yOffset < 1.6 && Math.abs(m.z - th.z) < 2.2 && Math.abs(m.x - th.x) < 2.8) {
                             m.stun = 0.45;
@@ -2174,11 +2225,11 @@
                     targetPos.set(Math.sin(a) * 30, fy + 15, 6 - Math.cos(a) * 30);
                     targetLookAt.set(0, fy + 1, 9);
                 }
-            } else if (target && target.z > TRACK_LENGTH - 48 && !raceOver) {
+            } else if (target && target.z > TRACK_LENGTH - 28 && !raceOver) {
                 // 결승선 위에서 멈춰 서서 들어오는 구슬을 내려다본다
                 shot = 'finish';
-                targetPos.set(cam.fx * 0.2, getTrackY(TRACK_LENGTH) + 19, TRACK_LENGTH - 24);
-                targetLookAt.set(cam.fx * 0.3, getTrackY(TRACK_LENGTH) + 0.5, TRACK_LENGTH - 3);
+                targetPos.set(cam.fx * 0.2, getTrackY(TRACK_LENGTH) + 22, TRACK_LENGTH - 44);
+                targetLookAt.set(cam.fx * 0.3, getTrackY(TRACK_LENGTH) + 0.5, TRACK_LENGTH - 9);
                 fovTarget -= 5;
             } else if (raceOver) {
                 shot = 'podium';
