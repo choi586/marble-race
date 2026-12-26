@@ -1070,6 +1070,12 @@
             if (gateMesh) gateMesh.position.y = getTrackY(10) + 1.4;
 
             const geo = new THREE.SphereGeometry(MARBLE_RADIUS, 20, 20);
+            // 출발 자리를 매번 무작위로 섞는다
+            const slots = Array.from({ length: count }, (_, k) => k);
+            for (let k = slots.length - 1; k > 0; k--) {
+                const j = Math.floor(Math.random() * (k + 1));
+                [slots[k], slots[j]] = [slots[j], slots[k]];
+            }
             for (let i = 0; i < count; i++) {
                 const col = MARBLE_COLORS[i % MARBLE_COLORS.length];
                 const tex = createNumberTexture(i + 1, col);
@@ -1095,8 +1101,9 @@
                 label.scale.setScalar(LABEL_SIZE);
                 label.position.y = MARBLE_RADIUS + 1.15;
                 mesh.add(label);
-                const row = Math.floor(i / 5);
-                const colIdx = i % 5;
+                const slot = slots[i];
+                const row = Math.floor(slot / 5);
+                const colIdx = slot % 5;
                 const x = (colIdx - 2) * 2.4 + (Math.random() - 0.5) * 0.4;
                 const z = 2 + row * 1.9;
                 mesh.position.set(x, getTrackY(z) + MARBLE_RADIUS, z);
