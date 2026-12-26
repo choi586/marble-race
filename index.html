@@ -182,6 +182,7 @@
         const MARBLE_RADIUS = 0.85;
         const LOOP_Z = 185;
         const LOOP_RADIUS = 13;
+        const FLIP_Z = 440;        // 역전 타임이 시작되는 줄
 
         const ZONES = [
             { id: 'pinball', name: '네온 핀볼', mode: '3D', start: 0, end: 120, color: 0x2563eb, wall: 0x1e293b, bg: 0x0f172a, dot: 'bg-sky-400' },
@@ -652,6 +653,17 @@
                     const qMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.4, metalness: 0.4, roughness: 0.25 });
                     const brickMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.85, metalness: 0.05 });
 
+                    // 역전 타임 시작 줄
+                    for (let k = 0; k < 3; k++) {
+                        const line = new THREE.Mesh(
+                            new THREE.BoxGeometry(TRACK_WIDTH, 0.12, 1.1),
+                            new THREE.MeshBasicMaterial({ color: k === 1 ? 0xffffff : 0xe879f9, transparent: true, opacity: 0.9 })
+                        );
+                        line.position.set(0, getTrackY(FLIP_Z + k * 1.3) + 0.6, FLIP_Z + k * 1.3);
+                        line.rotation.x = angle;
+                        scene.add(line);
+                    }
+
                     for (let i = 0; i < 6; i++) {
                         const z = 395 + i * 19;
                         const x = (i % 2 === 0 ? -3.4 : 3.4);
@@ -903,6 +915,8 @@
         let slowmoUsed = false;
         let countdownTimer = null;
         const LABEL_SIZE = 1.9;
+        let flipUsed = false;
+        let flipT = 0;
         let lastLeaderId = null;
         let leaderBannerT = 0;
         let isOverview = false;
@@ -1061,6 +1075,8 @@
                 m.label.material.dispose();
             });
             lastLeaderId = null;
+            flipUsed = false;
+            flipT = 0;
             marbles = [];
             followId = null;
             slowmoUsed = false;
@@ -1871,6 +1887,20 @@
                     return;
                 }
             }
+            // 역전 타임: 선두가 줄을 넘으면 잠깐 동안 뒤쪽 구슬일수록 빨라지고 앞쪽은 느려진다
+            if (flipT > 0) flipT -= dt;
+            if (leader && !flipUsed && leader.z >= FLIP_Z && marbles.length > 2) {
+                flipUsed = true;
+                flipT = 2.8;
+                showBanner('🔄 역전 타임! 뒤쪽 구슬이 빨라져요', 2800);
+                const n = marbles.length - 1;
+                marbles.forEach(m => {
+                    if (m.finished) return;
+                    const r = m.rank / n;
+                    if (r > 0.55) popText(m, '역전 가속!', '#f0abfc');
+                    else if (r < 0.25) popText(m, '맞바람!', '#94a3b8');
+                });
+            }
             if (leader && leader.z >= 250 && leader.z <= 380) {
                 if (!cutsceneUsed) {
                     const sorted = [
@@ -1933,7 +1963,12 @@
                 m.vz *= 0.992;
                 m.vx *= 0.96;
 
-                const maxSpd = m.awakened ? 41 : 40;
+                let maxSpd = m.awakened ? 41 : 40;
+                if (flipT > 0) {
+                    const r = m.rank / Math.max(1, marbles.length - 1);   // 0 = 선두, 1 = 꼴찌
+                    m.vz += (r - 0.4) * 80 * dt;
+                    maxSpd = 20 + r * 32;
+                }
                 if (m.vz > maxSpd) m.vz = maxSpd;
                 if (m.vz < 11) m.vz = 11;
 
@@ -2246,7 +2281,7 @@
             } else if (zone.mode === '2D') {
                 shot = 'side';
                 const mid = fz - sp * 0.3;
-                const dist = (portrait ? 52 : 31) + sp * 0.6;
+                const dist = (portrait ? 52 : 31) + sp * 0.6 + (flipT > 0 ? 12 : 0);
                 targetPos.set(dist, fy + 8 + sp * 0.12, mid + 8);
                 targetLookAt.set(0, fy + 2, mid + 5);
             } else {
